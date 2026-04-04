@@ -20,8 +20,6 @@ class Game {
         this.handY = 0;
 
         // Player state
-        this.selectedBaldies = [];
-        this.selectedType = null;
         this.buildMode = null;
         this.powerMode = null;
         this.spadeMode = null; // 'dig' or 'fill'
@@ -39,7 +37,10 @@ class Game {
         // Building interior view
         this.inspectedBuilding = null;
 
-        this.selectionBox = null;
+        // Animal system (for research)
+        this.animals = [];
+        this.heldAnimal = null; // animal picked up by the hand
+
         this.messages = [];
     }
 
@@ -48,6 +49,10 @@ class Game {
         this.map.generate();
         this._setupPlayer();
         this._setupEnemy();
+        // Spawn initial animals for research
+        for (let i = 0; i < 8; i++) {
+            this.spawnAnimals();
+        }
         this.running = true;
     }
 
@@ -135,6 +140,14 @@ class Game {
 
             // Update particles
             this.particles.update();
+
+            // Update animals
+            this.updateAnimals();
+
+            // Spawn animals periodically
+            if (this.frameCount % 600 === 0) {
+                this.spawnAnimals();
+            }
 
             // Energy generation
             if (this.frameCount % 30 === 0) {
@@ -250,22 +263,43 @@ class Game {
         const baldie = this.heldBaldie;
         const tile = worldToTile(wx, wy);
 
+        // Check if dropping on water - baldie drowns!
+        if (this.map.getTerrain(tile.x, tile.y) === TERRAIN.WATER) {
+            this.heldBaldie = null;
+            baldie.die(this);
+            this.addMessage('Baldie drowned!', 'enemy');
+            this.particles.addBurst(wx, wy, '#4488cc', 8);
+            return;
+        }
+
         // Check if dropping on a building
         const building = this.map.getBuildingAt(tile.x, tile.y);
-        if (building && building.built && building.owner === OWNER.PLAYER) {
-            if (building.enterBuilding(baldie)) {
-                this.heldBaldie = null;
-                this.audio.play('click');
-
-                // Auto-change type based on building
-                if (building.type === BUILDING_TYPE.LAB && baldie.type !== BALDIE_TYPE.SCIENTIST) {
-                    baldie.changeType(BALDIE_TYPE.SCIENTIST);
-                } else if (building.type === BUILDING_TYPE.BARRACKS && baldie.type !== BALDIE_TYPE.SOLDIER) {
-                    baldie.changeType(BALDIE_TYPE.SOLDIER);
+        if (building && building.built) {
+            // Try to capture enemy building (must be empty)
+            if (building.owner !== OWNER.PLAYER) {
+                if (this.tryCaptureBuilding(building, baldie)) {
+                    this.heldBaldie = null;
+                    return;
+                } else if (building.occupants.length > 0) {
+                    this.addMessage('Kill all enemies inside first!', 'enemy');
                 }
-                return;
+                // Fall through to drop on terrain
             } else {
-                this.addMessage('Building is full!', 'default');
+                // Drop into own building
+                if (building.enterBuilding(baldie)) {
+                    this.heldBaldie = null;
+                    this.audio.play('click');
+
+                    // Auto-change type based on building
+                    if (building.type === BUILDING_TYPE.LAB && baldie.type !== BALDIE_TYPE.SCIENTIST) {
+                        baldie.changeType(BALDIE_TYPE.SCIENTIST);
+                    } else if (building.type === BUILDING_TYPE.BARRACKS && baldie.type !== BALDIE_TYPE.SOLDIER) {
+                        baldie.changeType(BALDIE_TYPE.SOLDIER);
+                    }
+                    return;
+                } else {
+                    this.addMessage('Building is full!', 'default');
+                }
             }
         }
 
@@ -305,66 +339,159 @@ class Game {
         return null;
     }
 
-    // === SELECTION (for group commands with right-click) ===
+    // === ANIMAL SYSTEM (for research) ===
 
-    selectBaldiesInRect(x1, y1, x2, y2) {
-        const minX = Math.min(x1, x2);
-        const maxX = Math.max(x1, x2);
-        const minY = Math.min(y1, y2);
-        const maxY = Math.max(y1, y2);
+    pickUpAnimal(wx, wy) {
+        if (this.heldBaldie || this.heldAnimal) return null;
 
-        this.clearSelection();
-
-        for (const b of this.baldies) {
-            if (b.owner !== OWNER.PLAYER || b.dead || !b.visible) continue;
-            if (this.selectedType && b.type !== this.selectedType) continue;
-            if (b.x >= minX && b.x <= maxX && b.y >= minY && b.y <= maxY) {
-                b.selected = true;
-                this.selectedBaldies.push(b);
-            }
-        }
-    }
-
-    selectBaldieAt(wx, wy) {
-        this.clearSelection();
-
-        for (const b of this.baldies) {
-            if (b.dead || !b.visible || b.owner !== OWNER.PLAYER) continue;
-            if (dist(wx, wy, b.x, b.y) < 15) {
-                b.selected = true;
-                this.selectedBaldies.push(b);
+        for (let i = 0; i < this.animals.length; i++) {
+            const a = this.animals[i];
+            if (a.dead) continue;
+            if (dist(wx, wy, a.x, a.y) < 18) {
+                this.heldAnimal = a;
+                a.held = true;
                 this.audio.play('select');
-                return b;
+                return a;
             }
         }
         return null;
     }
 
-    clearSelection() {
-        for (const b of this.selectedBaldies) b.selected = false;
-        this.selectedBaldies = [];
-    }
+    dropAnimal(wx, wy) {
+        if (!this.heldAnimal) return;
 
-    commandSelectedTo(wx, wy) {
-        if (this.selectedBaldies.length === 0) return;
+        const animal = this.heldAnimal;
+        const tile = worldToTile(wx, wy);
 
-        // Check clicking on enemy (attack)
-        for (const b of this.baldies) {
-            if (b.owner === OWNER.ENEMY && !b.dead && b.visible && dist(wx, wy, b.x, b.y) < 20) {
-                for (const sel of this.selectedBaldies) sel.attackTarget(b, this);
-                this.audio.play('attack');
+        // Check if dropping on a lab
+        const building = this.map.getBuildingAt(tile.x, tile.y);
+        if (building && building.built && building.type === BUILDING_TYPE.LAB && building.owner === OWNER.PLAYER) {
+            const scientists = building.occupants.filter(b => b.type === BALDIE_TYPE.SCIENTIST);
+            if (scientists.length > 0) {
+                // Consume animal to advance research
+                animal.dead = true;
+                this.heldAnimal = null;
+                building.researchAnimalDeposited = true;
+                this.audio.play('research');
+                this.addMessage(`${animal.type} dropped into lab - research accelerated!`, 'research');
                 return;
+            } else {
+                this.addMessage('Need scientists in the lab first!', 'default');
             }
         }
 
-        // Move
-        const spread = Math.ceil(Math.sqrt(this.selectedBaldies.length)) * 15;
-        for (let i = 0; i < this.selectedBaldies.length; i++) {
-            const offsetX = (i % 4 - 1.5) * 15;
-            const offsetY = (Math.floor(i / 4) - 0.5) * 15;
-            this.selectedBaldies[i].moveTo(wx + offsetX, wy + offsetY, this);
+        // Drop on terrain
+        if (this.map.isWalkable(tile.x, tile.y)) {
+            const pos = tileToWorld(tile.x, tile.y);
+            animal.x = pos.x;
+            animal.y = pos.y;
+            animal.held = false;
+            this.heldAnimal = null;
+        } else {
+            const nearest = this.map.findNearestWalkable(tile.x, tile.y);
+            const pos = tileToWorld(nearest.x, nearest.y);
+            animal.x = pos.x;
+            animal.y = pos.y;
+            animal.held = false;
+            this.heldAnimal = null;
         }
-        this.audio.play('click');
+    }
+
+    spawnAnimals() {
+        // Spawn animals on walkable grass/forest tiles
+        const maxAnimals = 12;
+        if (this.animals.filter(a => !a.dead).length >= maxAnimals) return;
+
+        const types = ['cow', 'sheep', 'bird'];
+        const type = types[Math.floor(Math.random() * types.length)];
+
+        // Find a random walkable tile away from bases
+        for (let attempt = 0; attempt < 20; attempt++) {
+            const tx = randInt(5, MAP_WIDTH - 5);
+            const ty = randInt(5, MAP_HEIGHT - 5);
+            if (this.map.isWalkable(tx, ty) && !this.map.getBuildingAt(tx, ty)) {
+                const pos = tileToWorld(tx, ty);
+                this.animals.push({
+                    x: pos.x, y: pos.y,
+                    type: type,
+                    held: false, dead: false,
+                    wanderTimer: 0,
+                    animTimer: Math.random() * 1000,
+                    facing: Math.random() < 0.5 ? 1 : -1
+                });
+                return;
+            }
+        }
+    }
+
+    updateAnimals() {
+        for (const a of this.animals) {
+            if (a.dead || a.held) continue;
+            a.animTimer++;
+            a.wanderTimer++;
+
+            // Wander randomly
+            if (a.wanderTimer > 180 + Math.random() * 240) {
+                a.wanderTimer = 0;
+                const tile = worldToTile(a.x, a.y);
+                const dx = randInt(-2, 2);
+                const dy = randInt(-2, 2);
+                const ntx = tile.x + dx;
+                const nty = tile.y + dy;
+                if (this.map.isWalkable(ntx, nty)) {
+                    const target = tileToWorld(ntx, nty);
+                    a.targetX = target.x;
+                    a.targetY = target.y;
+                    a.facing = target.x > a.x ? 1 : -1;
+                }
+            }
+
+            // Move toward target
+            if (a.targetX !== undefined) {
+                const d = dist(a.x, a.y, a.targetX, a.targetY);
+                if (d > 2) {
+                    const angle = Math.atan2(a.targetY - a.y, a.targetX - a.x);
+                    a.x += Math.cos(angle) * 0.5;
+                    a.y += Math.sin(angle) * 0.5;
+                } else {
+                    a.targetX = undefined;
+                    a.targetY = undefined;
+                }
+            }
+        }
+
+        // Clean up dead animals
+        this.animals = this.animals.filter(a => !a.dead);
+    }
+
+    // === BUILDING CAPTURE ===
+
+    tryCaptureBuilding(building, baldie) {
+        if (building.owner === baldie.owner) return false;
+        if (building.occupants.length > 0) return false;
+        if (!building.built) return false;
+
+        // Capture! Convert building to player's side
+        const oldOwner = building.owner;
+        building.owner = baldie.owner;
+
+        // Update tile ownership
+        const size = BUILDING_SIZE[building.type];
+        for (let dy = 0; dy < size.h; dy++) {
+            for (let dx = 0; dx < size.w; dx++) {
+                this.map.setOwner(building.tx + dx, building.ty + dy, baldie.owner);
+            }
+        }
+
+        // Place baldie inside
+        building.enterBuilding(baldie);
+        this.expandTerritory(building.tx, building.ty, baldie.owner);
+
+        this.audio.play('research');
+        if (baldie.owner === OWNER.PLAYER) {
+            this.addMessage(`Captured enemy ${building.type}!`, 'research');
+        }
+        return true;
     }
 
     // === BUILD MODE ===
@@ -478,15 +605,26 @@ class Game {
         return houses >= ANGEL_WINGS_HOUSES && this.energy.white >= POWER_COSTS.angel_wings;
     }
 
-    useAngelWings(baldies, targetX, targetY) {
+    useAngelWings(sourceX, sourceY, targetX, targetY) {
         if (!this.canUseAngelWings()) {
             this.addMessage('Need 4 houses and white energy for Angel Wings!', 'default');
             return;
         }
 
+        // Fly all player baldies near the source point to the target
+        const nearbyBaldies = this.baldies.filter(b =>
+            b.owner === OWNER.PLAYER && !b.dead && b.visible &&
+            b.state !== 'held' && dist(b.x, b.y, sourceX, sourceY) < 120
+        );
+
+        if (nearbyBaldies.length === 0) {
+            this.addMessage('No baldies near source to fly!', 'default');
+            return;
+        }
+
         this.energy.white -= POWER_COSTS.angel_wings;
 
-        for (const b of baldies) {
+        for (const b of nearbyBaldies) {
             b.state = 'flying';
             b.flyTargetX = targetX + randFloat(-30, 30);
             b.flyTargetY = targetY + randFloat(-30, 30);
@@ -494,7 +632,7 @@ class Game {
             this.particles.addBurst(b.x, b.y, '#ffffff', 8);
         }
         this.audio.play('research');
-        this.addMessage('Angel Wings activated!', 'research');
+        this.addMessage(`Angel Wings: ${nearbyBaldies.length} baldies flying!`, 'research');
     }
 
     // === GOD POWERS ===
@@ -597,23 +735,11 @@ class Game {
         return null;
     }
 
-    changeSelectedType(newType) {
-        if (this.selectedBaldies.length > 0) {
-            for (const b of this.selectedBaldies) {
-                if (b.insideBuilding) b.insideBuilding.exitBuilding(b, this.map);
-                b.changeType(newType);
-            }
-            this.audio.play('click');
-        }
-    }
-
     evictFromBuildings() {
         for (const building of this.buildings) {
             if (building.owner !== OWNER.PLAYER) continue;
             for (const occ of [...building.occupants]) {
-                if (!this.selectedType || occ.type === this.selectedType) {
-                    building.exitBuilding(occ, this.map);
-                }
+                building.exitBuilding(occ, this.map);
             }
         }
     }
@@ -647,7 +773,8 @@ class Game {
             researchLevel: this.playerResearchLevel,
             energy: this.energy,
             houseCount: houses.length,
-            canAngelWings: this.canUseAngelWings()
+            canAngelWings: this.canUseAngelWings(),
+            animalCount: this.animals.filter(a => !a.dead && !a.held).length
         };
     }
 }

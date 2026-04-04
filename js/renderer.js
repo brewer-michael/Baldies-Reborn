@@ -36,9 +36,9 @@ class Renderer {
 
         this._renderMap(game);
         this._renderBuildings(game);
+        this._renderAnimals(game);
         this._renderBaldies(game);
         game.particles.render(this.ctx, this.camera);
-        this._renderSelectionBox(game);
 
         this.ctx.restore();
     }
@@ -483,15 +483,6 @@ class Renderer {
             this.ctx.stroke();
         }
 
-        // Selection ring
-        if (baldie.selected) {
-            this.ctx.strokeStyle = '#ffcc00';
-            this.ctx.lineWidth = 2;
-            this.ctx.beginPath();
-            this.ctx.ellipse(sx, sy + 2, 10, 5, 0, 0, Math.PI * 2);
-            this.ctx.stroke();
-        }
-
         // Held glow
         if (isHeld) {
             this.ctx.strokeStyle = 'rgba(255,255,100,0.5)';
@@ -511,21 +502,115 @@ class Renderer {
         }
     }
 
-    _renderSelectionBox(game) {
-        if (game.selectionBox) {
-            const sb = game.selectionBox;
-            const x = Math.min(sb.startX, sb.endX) - this.camera.x;
-            const y = Math.min(sb.startY, sb.endY) - this.camera.y;
-            const w = Math.abs(sb.endX - sb.startX);
-            const h = Math.abs(sb.endY - sb.startY);
+    _renderAnimals(game) {
+        for (const animal of game.animals) {
+            if (animal.dead || animal.held) continue;
 
-            this.ctx.strokeStyle = '#ffcc00';
-            this.ctx.lineWidth = 1;
-            this.ctx.setLineDash([4, 4]);
-            this.ctx.strokeRect(x, y, w, h);
-            this.ctx.setLineDash([]);
-            this.ctx.fillStyle = 'rgba(255,204,0,0.1)';
-            this.ctx.fillRect(x, y, w, h);
+            const sx = animal.x - this.camera.x;
+            const sy = animal.y - this.camera.y;
+
+            if (sx < -30 || sy < -30 ||
+                sx > this.canvas.width / this.zoom + 30 ||
+                sy > this.canvas.height / this.zoom + 30) continue;
+
+            this._drawAnimal(animal, sx, sy);
+        }
+
+        // Draw held animal following the hand cursor
+        if (game.heldAnimal) {
+            const hsx = game.handX - this.camera.x;
+            const hsy = game.handY - this.camera.y - 12;
+            const bob = Math.sin(Date.now() * 0.005) * 3;
+            this._drawAnimal(game.heldAnimal, hsx, hsy + bob);
+
+            // Draw glow around held animal
+            this.ctx.strokeStyle = 'rgba(255,255,100,0.5)';
+            this.ctx.lineWidth = 2;
+            this.ctx.beginPath();
+            this.ctx.ellipse(hsx, hsy + bob, 12, 10, 0, 0, Math.PI * 2);
+            this.ctx.stroke();
+        }
+    }
+
+    _drawAnimal(animal, sx, sy) {
+        const bob = Math.sin(animal.animTimer * 0.08) * 1;
+
+        // Shadow
+        this.ctx.fillStyle = 'rgba(0,0,0,0.15)';
+        this.ctx.beginPath();
+        this.ctx.ellipse(sx, sy + 4, 6, 2, 0, 0, Math.PI * 2);
+        this.ctx.fill();
+
+        switch (animal.type) {
+            case 'cow': {
+                // Body
+                this.ctx.fillStyle = '#f5f5f0';
+                this.ctx.fillRect(sx - 8, sy - 4 + bob, 16, 8);
+                // Spots
+                this.ctx.fillStyle = '#333';
+                this.ctx.beginPath();
+                this.ctx.arc(sx - 3, sy - 1 + bob, 3, 0, Math.PI * 2);
+                this.ctx.fill();
+                this.ctx.beginPath();
+                this.ctx.arc(sx + 5, sy + 1 + bob, 2, 0, Math.PI * 2);
+                this.ctx.fill();
+                // Head
+                this.ctx.fillStyle = '#f5f5f0';
+                this.ctx.beginPath();
+                this.ctx.arc(sx + animal.facing * 10, sy - 2 + bob, 4, 0, Math.PI * 2);
+                this.ctx.fill();
+                // Legs
+                this.ctx.fillStyle = '#ddd';
+                this.ctx.fillRect(sx - 6, sy + 4, 2, 4);
+                this.ctx.fillRect(sx + 4, sy + 4, 2, 4);
+                break;
+            }
+            case 'sheep': {
+                // Fluffy body
+                this.ctx.fillStyle = '#eee8d5';
+                this.ctx.beginPath();
+                this.ctx.arc(sx, sy - 1 + bob, 7, 0, Math.PI * 2);
+                this.ctx.fill();
+                // Extra fluff
+                this.ctx.beginPath();
+                this.ctx.arc(sx - 3, sy - 3 + bob, 4, 0, Math.PI * 2);
+                this.ctx.fill();
+                this.ctx.beginPath();
+                this.ctx.arc(sx + 3, sy - 3 + bob, 4, 0, Math.PI * 2);
+                this.ctx.fill();
+                // Head
+                this.ctx.fillStyle = '#555';
+                this.ctx.beginPath();
+                this.ctx.arc(sx + animal.facing * 7, sy + bob, 3, 0, Math.PI * 2);
+                this.ctx.fill();
+                // Legs
+                this.ctx.fillStyle = '#888';
+                this.ctx.fillRect(sx - 4, sy + 5, 2, 3);
+                this.ctx.fillRect(sx + 2, sy + 5, 2, 3);
+                break;
+            }
+            case 'bird': {
+                // Body
+                this.ctx.fillStyle = '#77aadd';
+                this.ctx.beginPath();
+                this.ctx.ellipse(sx, sy + bob, 5, 3, 0, 0, Math.PI * 2);
+                this.ctx.fill();
+                // Wing
+                const wingFlap = Math.sin(animal.animTimer * 0.3) * 3;
+                this.ctx.fillStyle = '#5588bb';
+                this.ctx.beginPath();
+                this.ctx.ellipse(sx, sy - 3 + bob + wingFlap, 4, 2, 0, 0, Math.PI * 2);
+                this.ctx.fill();
+                // Head
+                this.ctx.fillStyle = '#77aadd';
+                this.ctx.beginPath();
+                this.ctx.arc(sx + animal.facing * 5, sy - 2 + bob, 2.5, 0, Math.PI * 2);
+                this.ctx.fill();
+                // Beak
+                this.ctx.fillStyle = '#ff9900';
+                this.ctx.fillRect(sx + animal.facing * 7, sy - 2 + bob, 3 * animal.facing, 1.5);
+                break;
+            }
         }
     }
 
@@ -570,6 +655,15 @@ class Renderer {
             const bx = (b.x / TILE_SIZE) * scale;
             const by = (b.y / TILE_SIZE) * scale;
             ctx.fillRect(bx - 1, by - 1, 2, 2);
+        }
+
+        // Animals as green dots
+        for (const a of game.animals) {
+            if (a.dead || a.held) continue;
+            ctx.fillStyle = '#88ff88';
+            const ax = (a.x / TILE_SIZE) * scale;
+            const ay = (a.y / TILE_SIZE) * scale;
+            ctx.fillRect(ax - 1, ay - 1, 2, 2);
         }
 
         // Camera viewport
