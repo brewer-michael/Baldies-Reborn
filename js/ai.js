@@ -80,13 +80,24 @@ class EnemyAI {
             }
         }
 
-        // Send workers to houses
+        // Send workers to houses for breeding
         for (const house of houses) {
             const workersInside = house.occupants.filter(b => b.type === BALDIE_TYPE.WORKER).length;
             if (workersInside < 2) {
                 const freeWorker = workers.find(b => b.state === 'idle');
                 if (freeWorker) {
                     freeWorker.enterBuildingCmd(house, game);
+                }
+            }
+        }
+
+        // Send builders to houses for maintenance (prevent decay)
+        for (const house of houses) {
+            const buildersInside = house.occupants.filter(b => b.type === BALDIE_TYPE.BUILDER).length;
+            if (buildersInside < 1) {
+                const freeBuilder = builders.find(b => b.state === 'idle');
+                if (freeBuilder) {
+                    freeBuilder.enterBuildingCmd(house, game);
                 }
             }
         }

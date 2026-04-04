@@ -25,6 +25,24 @@
                         <span id="research-level">0</span>
                     </div>
                 </div>
+                <div id="energy-bars">
+                    <div class="energy-bar-row">
+                        <span class="energy-label" style="color:#ff6666">Red</span>
+                        <div class="energy-bar-bg"><div class="energy-bar-fill" id="energy-red" style="background:#cc3333"></div></div>
+                    </div>
+                    <div class="energy-bar-row">
+                        <span class="energy-label" style="color:#6699ff">Blue</span>
+                        <div class="energy-bar-bg"><div class="energy-bar-fill" id="energy-blue" style="background:#3366cc"></div></div>
+                    </div>
+                    <div class="energy-bar-row">
+                        <span class="energy-label" style="color:#eee">White</span>
+                        <div class="energy-bar-bg"><div class="energy-bar-fill" id="energy-white" style="background:#cccccc"></div></div>
+                    </div>
+                    <div class="energy-bar-row">
+                        <span class="energy-label" style="color:#aaa">Grey</span>
+                        <div class="energy-bar-bg"><div class="energy-bar-fill" id="energy-grey" style="background:#888888"></div></div>
+                    </div>
+                </div>
                 <div id="game-speed">
                     <button id="btn-pause" title="Pause">⏸</button>
                     <button id="btn-play" title="Normal Speed" class="active">▶</button>
@@ -33,41 +51,45 @@
             </div>
             <div id="hud-bottom">
                 <div id="type-buttons">
-                    <button class="type-btn" data-type="worker" title="Workers (breed in houses)">
+                    <button class="type-btn" data-type="worker" title="Workers (red) - breed in houses">
                         <div class="btn-icon worker-icon"></div>
                         <span>Workers</span>
                         <span class="type-count" id="worker-count">0</span>
                     </button>
-                    <button class="type-btn" data-type="builder" title="Builders (construct buildings)">
+                    <button class="type-btn" data-type="builder" title="Builders (blue) - construct & maintain">
                         <div class="btn-icon builder-icon"></div>
                         <span>Builders</span>
                         <span class="type-count" id="builder-count">0</span>
                     </button>
-                    <button class="type-btn" data-type="scientist" title="Scientists (research inventions)">
+                    <button class="type-btn" data-type="scientist" title="Scientists (white) - research inventions">
                         <div class="btn-icon scientist-icon"></div>
                         <span>Scientists</span>
                         <span class="type-count" id="scientist-count">0</span>
                     </button>
-                    <button class="type-btn" data-type="soldier" title="Soldiers (fight enemies)">
+                    <button class="type-btn" data-type="soldier" title="Soldiers (grey) - fight the hairies">
                         <div class="btn-icon soldier-icon"></div>
                         <span>Soldiers</span>
                         <span class="type-count" id="soldier-count">0</span>
                     </button>
                 </div>
                 <div id="action-buttons">
-                    <button class="action-btn" id="btn-build-house" title="Build House">🏠</button>
-                    <button class="action-btn" id="btn-build-barracks" title="Build Barracks">⚔️</button>
-                    <button class="action-btn" id="btn-build-lab" title="Build Lab">🧪</button>
-                    <button class="action-btn" id="btn-build-tower" title="Build Tower">🗼</button>
+                    <button class="action-btn" id="btn-build-house" title="Build House (H)">🏠</button>
+                    <button class="action-btn" id="btn-build-barracks" title="Build Barracks (B)">⚔️</button>
+                    <button class="action-btn" id="btn-build-lab" title="Build Lab (L)">🧪</button>
+                    <button class="action-btn" id="btn-build-tower" title="Build Tower (T)">🗼</button>
+                </div>
+                <div id="tool-buttons">
+                    <button class="tool-btn" id="btn-spade-dig" title="Spade: Dig (Q) - needs 3 houses" disabled>⛏️</button>
+                    <button class="tool-btn" id="btn-spade-fill" title="Spade: Fill (F) - needs 3 houses" disabled>🟫</button>
+                    <button class="tool-btn" id="btn-angel-wings" title="Angel Wings - needs 4 houses" disabled>👼</button>
                 </div>
                 <div id="selection-info">
-                    <span id="selection-text">Click to select</span>
+                    <span id="selection-text">Click baldies to pick up & drop</span>
                 </div>
                 <div id="special-powers">
-                    <button class="power-btn" id="btn-lightning" title="Lightning Strike" disabled>⚡</button>
-                    <button class="power-btn" id="btn-earthquake" title="Earthquake" disabled>🌋</button>
-                    <button class="power-btn" id="btn-angel" title="Angel of Death" disabled>👼</button>
-                    <button class="power-btn" id="btn-heal" title="Healing Rain" disabled>💚</button>
+                    <button class="power-btn" id="btn-flamehead" title="Flamehead - rain fire (red energy)">🔥</button>
+                    <button class="power-btn" id="btn-storm" title="Storm - erode terrain (blue energy)">⛈️</button>
+                    <button class="power-btn" id="btn-armageddon" title="ARMAGEDDON! (grey energy)">💀</button>
                 </div>
             </div>
         </div>
@@ -75,34 +97,94 @@
             <canvas id="minimap-canvas" width="180" height="180"></canvas>
         </div>
         <div id="message-log"></div>
+
+        <!-- Building Interior Panel -->
+        <div id="building-interior" class="hidden">
+            <div id="interior-header">
+                <span id="interior-title">House</span>
+                <span id="interior-capacity">0/6</span>
+                <button id="btn-close-interior">✕</button>
+            </div>
+            <div id="interior-rooms">
+                <div class="room-slot" data-type="worker" title="Bedroom - drop workers here to breed">
+                    <div class="room-icon worker-icon"></div>
+                    <span>Bedroom</span>
+                    <span class="room-count" id="room-workers">0</span>
+                </div>
+                <div class="room-slot" data-type="builder" title="Workshop - builders maintain & upgrade">
+                    <div class="room-icon builder-icon"></div>
+                    <span>Workshop</span>
+                    <span class="room-count" id="room-builders">0</span>
+                </div>
+                <div class="room-slot" data-type="scientist" title="Study - scientists research here">
+                    <div class="room-icon scientist-icon"></div>
+                    <span>Study</span>
+                    <span class="room-count" id="room-scientists">0</span>
+                </div>
+                <div class="room-slot" data-type="soldier" title="Barracks room - soldiers train here">
+                    <div class="room-icon soldier-icon"></div>
+                    <span>Barracks</span>
+                    <span class="room-count" id="room-soldiers">0</span>
+                </div>
+            </div>
+            <div id="interior-info">
+                <span id="breed-info" class="hidden"></span>
+                <span id="research-info" class="hidden"></span>
+                <progress id="upgrade-progress" class="hidden" value="0" max="100"></progress>
+            </div>
+        </div>
     </div>
 
     <div id="main-menu" class="overlay">
         <div class="menu-content">
             <h1>BALDIES REBORN</h1>
-            <p class="subtitle">A tribute to the 1995 classic</p>
+            <p class="subtitle">A tribute to the 1995 classic by Creative Edge Software</p>
             <button id="btn-new-game" class="menu-btn">New Game</button>
             <button id="btn-skirmish" class="menu-btn">Skirmish</button>
             <button id="btn-how-to-play" class="menu-btn">How to Play</button>
             <div id="how-to-play" class="hidden">
                 <h3>How to Play</h3>
+                <p>You are the divine hand guiding your Baldies against the hairy Hairies!</p>
+                <h4>The Hand Cursor</h4>
                 <ul>
-                    <li><b>Workers</b> - Place in houses to breed more baldies</li>
-                    <li><b>Builders</b> - Select and click empty land to build structures</li>
-                    <li><b>Scientists</b> - Place in labs to research inventions</li>
-                    <li><b>Soldiers</b> - Select and send to attack enemies</li>
+                    <li><b>Left Click</b> on a baldie to <b>pick them up</b></li>
+                    <li><b>Left Click</b> on terrain or building to <b>drop them</b></li>
+                    <li>Drop into <b>buildings</b> to assign roles</li>
+                    <li><b>Right Click</b> to cancel/put back</li>
+                </ul>
+                <h4>Baldie Types</h4>
+                <ul>
+                    <li><b>Workers (Red)</b> - Drop into bedroom to breed more baldies</li>
+                    <li><b>Builders (Blue)</b> - Build & maintain buildings, upgrade houses</li>
+                    <li><b>Scientists (White)</b> - Drop into labs to research inventions</li>
+                    <li><b>Soldiers (Grey)</b> - Patrol and fight the Hairies</li>
+                </ul>
+                <h4>Buildings</h4>
+                <ul>
+                    <li><b>Click a building</b> to see its interior rooms</li>
+                    <li><b>Houses</b> upgrade through 5 levels when builders are inside</li>
+                    <li>Houses <b>decay</b> without a builder for maintenance!</li>
+                    <li><b>Labs</b> need scientists to research inventions</li>
+                    <li><b>Barracks</b> train soldiers and produce ammo</li>
+                </ul>
+                <h4>Tools & Powers</h4>
+                <ul>
+                    <li><b>Spade (Q/F)</b> - Dig/fill terrain (3+ houses, uses red energy)</li>
+                    <li><b>Angel Wings</b> - Fly selected baldies anywhere (4+ houses)</li>
+                    <li><b>Flamehead</b> - Rain fire on enemies (red energy)</li>
+                    <li><b>Storm</b> - Erode terrain, damage enemies (blue energy)</li>
+                    <li><b>Armageddon</b> - All become soldiers, final battle! (grey energy)</li>
                 </ul>
                 <h4>Controls</h4>
                 <ul>
-                    <li><b>Left Click</b> - Select / Command</li>
-                    <li><b>Right Click</b> - Deselect</li>
-                    <li><b>WASD / Arrow Keys</b> - Scroll map</li>
+                    <li><b>WASD / Arrows</b> - Scroll map</li>
                     <li><b>Mouse Wheel</b> - Zoom</li>
-                    <li><b>1-4</b> - Select baldie type</li>
+                    <li><b>Drag Select</b> - Select multiple (for Angel Wings)</li>
                     <li><b>Space</b> - Pause/Resume</li>
+                    <li><b>1-4</b> - Filter/convert by type</li>
                 </ul>
                 <h4>Goal</h4>
-                <p>Grow your population, research inventions, build an army, and eliminate all enemy baldies!</p>
+                <p>Grow your population, research inventions, and eliminate all Hairies!</p>
             </div>
         </div>
     </div>
@@ -110,7 +192,7 @@
     <div id="victory-screen" class="overlay hidden">
         <div class="menu-content">
             <h1>VICTORY!</h1>
-            <p>You have eliminated all enemy baldies!</p>
+            <p>You have eliminated all the Hairies!</p>
             <button id="btn-victory-menu" class="menu-btn">Main Menu</button>
         </div>
     </div>
@@ -118,7 +200,7 @@
     <div id="defeat-screen" class="overlay hidden">
         <div class="menu-content">
             <h1>DEFEAT</h1>
-            <p>All your baldies have been eliminated.</p>
+            <p>The Hairies have eliminated all your Baldies.</p>
             <button id="btn-defeat-menu" class="menu-btn">Main Menu</button>
         </div>
     </div>

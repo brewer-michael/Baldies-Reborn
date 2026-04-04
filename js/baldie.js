@@ -27,11 +27,17 @@ class Baldie {
         this.dead = false;
         this.idleTimer = 0;
         this.wanderTarget = null;
+        // Angel wings flight
+        this.flyTargetX = 0;
+        this.flyTargetY = 0;
+        this.flyTimer = 0;
+        this.flying = false;
     }
 
     update(game) {
         this._game = game;
-        if (!this.visible || this.dead) return;
+        if (this.dead) return;
+        if (this.state === 'held' || this.state === 'inside') return;
 
         this.animTimer++;
         if (this.animTimer % 10 === 0) {
@@ -59,6 +65,9 @@ class Baldie {
                 break;
             case 'entering':
                 this._updateEntering(game);
+                break;
+            case 'flying':
+                this._updateFlying(game);
                 break;
         }
     }
@@ -219,6 +228,33 @@ class Baldie {
             this.x += Math.cos(angle) * this.speed;
             this.y += Math.sin(angle) * this.speed;
             this.facing = Math.cos(angle) >= 0 ? 1 : -1;
+        }
+    }
+
+    _updateFlying(game) {
+        this.flyTimer++;
+        this.flying = true;
+        const d = dist(this.x, this.y, this.flyTargetX, this.flyTargetY);
+
+        if (d < 10 || this.flyTimer > 300) {
+            // Land
+            this.flying = false;
+            this.state = 'idle';
+            this.x = this.flyTargetX;
+            this.y = this.flyTargetY;
+            game.particles.addBurst(this.x, this.y, '#ffffff', 6);
+            return;
+        }
+
+        const angle = Math.atan2(this.flyTargetY - this.y, this.flyTargetX - this.x);
+        const flySpeed = 3;
+        this.x += Math.cos(angle) * flySpeed;
+        this.y += Math.sin(angle) * flySpeed;
+        this.facing = Math.cos(angle) >= 0 ? 1 : -1;
+
+        // Trail particles
+        if (this.flyTimer % 5 === 0) {
+            game.particles.addBurst(this.x, this.y + 5, '#ffffff', 2);
         }
     }
 

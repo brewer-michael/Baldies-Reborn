@@ -10,21 +10,34 @@ class Game {
         this.audio = new AudioSystem();
 
         this.frameCount = 0;
-        this.gameSpeed = 1; // 0=paused, 1=normal, 2=fast
+        this.gameSpeed = 1;
         this.running = false;
         this.gameOver = false;
 
+        // Hand cursor state (the core Baldies mechanic!)
+        this.heldBaldie = null; // baldie currently picked up by the hand
+        this.handX = 0;
+        this.handY = 0;
+
         // Player state
         this.selectedBaldies = [];
-        this.selectedType = null; // current type filter for selection
-        this.buildMode = null; // building type being placed
-        this.powerMode = null; // special power being targeted
+        this.selectedType = null;
+        this.buildMode = null;
+        this.powerMode = null;
+        this.spadeMode = null; // 'dig' or 'fill'
 
+        // Inventions
         this.playerInventions = new Set();
         this.enemyInventions = new Set();
         this.playerResearchLevel = 0;
         this.enemyResearchLevel = 0;
-        this.playerPowerPoints = 0;
+
+        // Energy system (4 colors)
+        this.energy = { red: 20, blue: 20, white: 10, grey: 10 };
+        this.enemyEnergy = { red: 20, blue: 20, white: 10, grey: 10 };
+
+        // Building interior view
+        this.inspectedBuilding = null;
 
         this.selectionBox = null;
         this.messages = [];
@@ -39,21 +52,16 @@ class Game {
     }
 
     _setupPlayer() {
-        // Starting area - top left
         const baseTx = 8;
         const baseTy = 8;
-
-        // Claim starting territory
         this.map.expandTerritory(baseTx, baseTy, OWNER.PLAYER, 6);
 
-        // Starting house
         const house = new Building(BUILDING_TYPE.HOUSE, baseTx, baseTy, OWNER.PLAYER);
         house.built = true;
         house.buildProgress = house.buildTime;
         house.active = true;
         this.addBuilding(house);
 
-        // Starting baldies
         const types = [
             BALDIE_TYPE.WORKER, BALDIE_TYPE.WORKER, BALDIE_TYPE.WORKER,
             BALDIE_TYPE.WORKER, BALDIE_TYPE.BUILDER, BALDIE_TYPE.BUILDER,
@@ -71,20 +79,16 @@ class Game {
     }
 
     _setupEnemy() {
-        // Starting area - bottom right
         const baseTx = MAP_WIDTH - 12;
         const baseTy = MAP_HEIGHT - 12;
-
         this.map.expandTerritory(baseTx, baseTy, OWNER.ENEMY, 6);
 
-        // Starting house
         const house = new Building(BUILDING_TYPE.HOUSE, baseTx, baseTy, OWNER.ENEMY);
         house.built = true;
         house.buildProgress = house.buildTime;
         house.active = true;
         this.addBuilding(house);
 
-        // Enemy starting baldies
         const types = [
             BALDIE_TYPE.WORKER, BALDIE_TYPE.WORKER, BALDIE_TYPE.WORKER,
             BALDIE_TYPE.WORKER, BALDIE_TYPE.BUILDER, BALDIE_TYPE.BUILDER,
@@ -118,9 +122,7 @@ class Game {
 
             // Update baldies
             for (const baldie of this.baldies) {
-                if (!baldie.dead) {
-                    baldie.update(this);
-                }
+                if (!baldie.dead) baldie.update(this);
             }
 
             // Update buildings
@@ -134,10 +136,10 @@ class Game {
             // Update particles
             this.particles.update();
 
-            // Power points accumulate over time based on territory
-            if (this.frameCount % 120 === 0) {
-                const territory = this.map.countTerritory(OWNER.PLAYER);
-                this.playerPowerPoints += Math.floor(territory.percent / 10) + 1;
+            // Energy generation
+            if (this.frameCount % 30 === 0) {
+                this._updateEnergy(OWNER.PLAYER, this.energy);
+                this._updateEnergy(OWNER.ENEMY, this.enemyEnergy);
             }
 
             // Clean up dead baldies
@@ -147,26 +149,36 @@ class Game {
             for (let i = this.buildings.length - 1; i >= 0; i--) {
                 if (this.buildings[i].hp <= 0) {
                     const b = this.buildings[i];
-                    // Release occupants
                     for (const occ of [...b.occupants]) {
                         b.exitBuilding(occ, this.map);
                         occ.die(this);
                     }
                     this.map.removeBuilding(b);
                     this.particles.addBurst(b.x, b.y, '#ff8800', 15);
+                    if (this.inspectedBuilding === b) this.inspectedBuilding = null;
                     this.buildings.splice(i, 1);
                 }
             }
 
-            // Check win/lose conditions
-            if (this.frameCount % 60 === 0) {
-                this._checkGameOver();
-            }
+            // Check win/lose
+            if (this.frameCount % 60 === 0) this._checkGameOver();
         }
 
-        // Clean up old messages
         const now = Date.now();
         this.messages = this.messages.filter(m => now - m.time < 5000);
+    }
+
+    _updateEnergy(owner, energy) {
+        const baldies = this.baldies.filter(b => b.owner === owner && !b.dead && b.visible);
+        const workers = baldies.filter(b => b.type === BALDIE_TYPE.WORKER).length;
+        const builders = baldies.filter(b => b.type === BALDIE_TYPE.BUILDER).length;
+        const scientists = baldies.filter(b => b.type === BALDIE_TYPE.SCIENTIST).length;
+        const soldiers = baldies.filter(b => b.type === BALDIE_TYPE.SOLDIER).length;
+
+        energy.red = Math.min(100, energy.red + workers * 0.05);
+        energy.blue = Math.min(100, energy.blue + builders * 0.04);
+        energy.white = Math.min(100, energy.white + scientists * 0.03);
+        energy.grey = Math.min(100, energy.grey + soldiers * 0.03);
     }
 
     _checkGameOver() {
@@ -214,6 +226,87 @@ class Game {
         return nearest;
     }
 
+    // === HAND CURSOR MECHANICS ===
+
+    pickUpBaldie(wx, wy) {
+        if (this.heldBaldie) return null;
+
+        for (const b of this.baldies) {
+            if (b.dead || !b.visible || b.owner !== OWNER.PLAYER) continue;
+            if (dist(wx, wy, b.x, b.y) < 15) {
+                this.heldBaldie = b;
+                b.visible = false;
+                b.state = 'held';
+                this.audio.play('select');
+                return b;
+            }
+        }
+        return null;
+    }
+
+    dropBaldie(wx, wy) {
+        if (!this.heldBaldie) return;
+
+        const baldie = this.heldBaldie;
+        const tile = worldToTile(wx, wy);
+
+        // Check if dropping on a building
+        const building = this.map.getBuildingAt(tile.x, tile.y);
+        if (building && building.built && building.owner === OWNER.PLAYER) {
+            if (building.enterBuilding(baldie)) {
+                this.heldBaldie = null;
+                this.audio.play('click');
+
+                // Auto-change type based on building
+                if (building.type === BUILDING_TYPE.LAB && baldie.type !== BALDIE_TYPE.SCIENTIST) {
+                    baldie.changeType(BALDIE_TYPE.SCIENTIST);
+                } else if (building.type === BUILDING_TYPE.BARRACKS && baldie.type !== BALDIE_TYPE.SOLDIER) {
+                    baldie.changeType(BALDIE_TYPE.SOLDIER);
+                }
+                return;
+            } else {
+                this.addMessage('Building is full!', 'default');
+            }
+        }
+
+        // Drop on terrain
+        if (this.map.isWalkable(tile.x, tile.y)) {
+            const pos = tileToWorld(tile.x, tile.y);
+            baldie.x = pos.x;
+            baldie.y = pos.y;
+            baldie.visible = true;
+            baldie.state = 'idle';
+            this.heldBaldie = null;
+            this.audio.play('click');
+        } else {
+            // Can't drop here - find nearest walkable
+            const nearest = this.map.findNearestWalkable(tile.x, tile.y);
+            const pos = tileToWorld(nearest.x, nearest.y);
+            baldie.x = pos.x;
+            baldie.y = pos.y;
+            baldie.visible = true;
+            baldie.state = 'idle';
+            this.heldBaldie = null;
+        }
+    }
+
+    // Pick up a baldie from inside a building
+    pickUpFromBuilding(building, type) {
+        if (this.heldBaldie) return null;
+        const occ = building.occupants.find(b => b.type === type);
+        if (occ) {
+            building.exitBuilding(occ, this.map);
+            this.heldBaldie = occ;
+            occ.visible = false;
+            occ.state = 'held';
+            this.audio.play('select');
+            return occ;
+        }
+        return null;
+    }
+
+    // === SELECTION (for group commands with right-click) ===
+
     selectBaldiesInRect(x1, y1, x2, y2) {
         const minX = Math.min(x1, x2);
         const maxX = Math.max(x1, x2);
@@ -236,11 +329,8 @@ class Game {
         this.clearSelection();
 
         for (const b of this.baldies) {
-            if (b.dead || !b.visible) continue;
-            if (b.owner !== OWNER.PLAYER) continue;
-            if (this.selectedType && b.type !== this.selectedType) continue;
-            const d = dist(wx, wy, b.x, b.y);
-            if (d < 15) {
+            if (b.dead || !b.visible || b.owner !== OWNER.PLAYER) continue;
+            if (dist(wx, wy, b.x, b.y) < 15) {
                 b.selected = true;
                 this.selectedBaldies.push(b);
                 this.audio.play('select');
@@ -251,49 +341,23 @@ class Game {
     }
 
     clearSelection() {
-        for (const b of this.selectedBaldies) {
-            b.selected = false;
-        }
+        for (const b of this.selectedBaldies) b.selected = false;
         this.selectedBaldies = [];
     }
 
     commandSelectedTo(wx, wy) {
         if (this.selectedBaldies.length === 0) return;
 
-        const tile = worldToTile(wx, wy);
-        const building = this.map.getBuildingAt(tile.x, tile.y);
-
-        // Check if clicking on enemy baldie (attack)
+        // Check clicking on enemy (attack)
         for (const b of this.baldies) {
-            if (b.owner === OWNER.ENEMY && !b.dead && b.visible) {
-                if (dist(wx, wy, b.x, b.y) < 20) {
-                    for (const sel of this.selectedBaldies) {
-                        sel.attackTarget(b, this);
-                    }
-                    this.audio.play('attack');
-                    return;
-                }
+            if (b.owner === OWNER.ENEMY && !b.dead && b.visible && dist(wx, wy, b.x, b.y) < 20) {
+                for (const sel of this.selectedBaldies) sel.attackTarget(b, this);
+                this.audio.play('attack');
+                return;
             }
         }
 
-        // Check if clicking on own building (enter)
-        if (building && building.owner === OWNER.PLAYER && building.built) {
-            for (const sel of this.selectedBaldies) {
-                sel.enterBuildingCmd(building, this);
-            }
-            return;
-        }
-
-        // Check if clicking on enemy building (attack)
-        if (building && building.owner === OWNER.ENEMY) {
-            for (const sel of this.selectedBaldies) {
-                // Move toward building and attack nearby enemies
-                sel.moveTo(building.x, building.y, this);
-            }
-            return;
-        }
-
-        // Move to location
+        // Move
         const spread = Math.ceil(Math.sqrt(this.selectedBaldies.length)) * 15;
         for (let i = 0; i < this.selectedBaldies.length; i++) {
             const offsetX = (i % 4 - 1.5) * 15;
@@ -302,6 +366,8 @@ class Game {
         }
         this.audio.play('click');
     }
+
+    // === BUILD MODE ===
 
     tryPlaceBuilding(wx, wy) {
         if (!this.buildMode) return false;
@@ -315,7 +381,6 @@ class Game {
             return false;
         }
 
-        // Check for available builders
         const needed = BUILDING_COSTS[type].builders;
         const freeBuilders = this.baldies.filter(
             b => b.owner === OWNER.PLAYER && b.type === BALDIE_TYPE.BUILDER &&
@@ -328,10 +393,17 @@ class Game {
             return false;
         }
 
+        // Check blue energy cost
+        if (this.energy.blue < 5) {
+            this.audio.play('error');
+            this.addMessage('Not enough blue energy!', 'default');
+            return false;
+        }
+        this.energy.blue -= 5;
+
         const building = new Building(type, tile.x, tile.y, OWNER.PLAYER);
         this.addBuilding(building);
 
-        // Assign nearest builders
         freeBuilders.sort((a, b) =>
             dist(a.x, a.y, building.x, building.y) - dist(b.x, b.y, building.x, building.y)
         );
@@ -345,27 +417,111 @@ class Game {
         return true;
     }
 
+    // === SPADE / TERRAFORMING ===
+
+    useSpadeDig(wx, wy) {
+        const tile = worldToTile(wx, wy);
+        if (!inBounds(tile.x, tile.y)) return;
+
+        if (this.energy.red < SPADE_DIG_COST) {
+            this.addMessage('Not enough red energy!', 'default');
+            return;
+        }
+
+        const terrain = this.map.getTerrain(tile.x, tile.y);
+        if (terrain === TERRAIN.WATER) return;
+
+        this.energy.red -= SPADE_DIG_COST;
+
+        // Lower terrain
+        if (terrain === TERRAIN.HILL) {
+            this.map.tiles[tile.y][tile.x] = TERRAIN.GRASS;
+        } else if (terrain === TERRAIN.GRASS || terrain === TERRAIN.FOREST) {
+            this.map.tiles[tile.y][tile.x] = TERRAIN.SAND;
+        } else if (terrain === TERRAIN.SAND || terrain === TERRAIN.DIRT) {
+            this.map.tiles[tile.y][tile.x] = TERRAIN.WATER;
+        }
+        this.particles.addBurst(wx, wy, '#885522', 5);
+    }
+
+    useSpadeFill(wx, wy) {
+        const tile = worldToTile(wx, wy);
+        if (!inBounds(tile.x, tile.y)) return;
+
+        if (this.energy.red < SPADE_FILL_COST) {
+            this.addMessage('Not enough red energy!', 'default');
+            return;
+        }
+
+        const terrain = this.map.getTerrain(tile.x, tile.y);
+        if (terrain === TERRAIN.HILL) return;
+
+        this.energy.red -= SPADE_FILL_COST;
+
+        // Raise terrain
+        if (terrain === TERRAIN.WATER) {
+            this.map.tiles[tile.y][tile.x] = TERRAIN.SAND;
+        } else if (terrain === TERRAIN.SAND || terrain === TERRAIN.DIRT) {
+            this.map.tiles[tile.y][tile.x] = TERRAIN.GRASS;
+        } else if (terrain === TERRAIN.GRASS) {
+            this.map.tiles[tile.y][tile.x] = TERRAIN.HILL;
+        }
+        this.particles.addBurst(wx, wy, '#44aa44', 5);
+    }
+
+    // === ANGEL WINGS ===
+
+    canUseAngelWings() {
+        const houses = this.buildings.filter(
+            b => b.owner === OWNER.PLAYER && b.built && b.type === BUILDING_TYPE.HOUSE
+        ).length;
+        return houses >= ANGEL_WINGS_HOUSES && this.energy.white >= POWER_COSTS.angel_wings;
+    }
+
+    useAngelWings(baldies, targetX, targetY) {
+        if (!this.canUseAngelWings()) {
+            this.addMessage('Need 4 houses and white energy for Angel Wings!', 'default');
+            return;
+        }
+
+        this.energy.white -= POWER_COSTS.angel_wings;
+
+        for (const b of baldies) {
+            b.state = 'flying';
+            b.flyTargetX = targetX + randFloat(-30, 30);
+            b.flyTargetY = targetY + randFloat(-30, 30);
+            b.flyTimer = 0;
+            this.particles.addBurst(b.x, b.y, '#ffffff', 8);
+        }
+        this.audio.play('research');
+        this.addMessage('Angel Wings activated!', 'research');
+    }
+
+    // === GOD POWERS ===
+
     usePower(type, wx, wy) {
         const cost = POWER_COSTS[type];
-        if (this.playerPowerPoints < cost) {
-            this.addMessage('Not enough power points!', 'default');
+        const energyType = type === 'flamehead' ? 'red' :
+                          type === 'storm' ? 'blue' :
+                          type === 'armageddon' ? 'grey' : 'white';
+
+        if (this.energy[energyType] < cost) {
+            this.addMessage(`Not enough ${energyType} energy!`, 'default');
             this.audio.play('error');
             return false;
         }
 
-        this.playerPowerPoints -= cost;
+        this.energy[energyType] -= cost;
 
         switch (type) {
-            case 'lightning': {
+            case 'flamehead': {
                 this.particles.addLightning(wx, wy);
                 this.audio.play('lightning');
-                // Damage enemies in area
                 for (const b of this.baldies) {
-                    if (b.owner === OWNER.ENEMY && !b.dead && dist(wx, wy, b.x, b.y) < 60) {
+                    if (b.owner === OWNER.ENEMY && !b.dead && b.visible && dist(wx, wy, b.x, b.y) < 60) {
                         b.takeDamage(80, this);
                     }
                 }
-                // Damage enemy buildings
                 for (const b of this.buildings) {
                     if (b.owner === OWNER.ENEMY && dist(wx, wy, b.x, b.y) < 60) {
                         b.takeDamage(60);
@@ -373,39 +529,51 @@ class Game {
                 }
                 break;
             }
-            case 'earthquake': {
+            case 'storm': {
                 this.particles.addEarthquake(wx, wy);
                 this.audio.play('earthquake');
-                // Damage everything in large area
                 for (const b of this.buildings) {
                     if (b.owner === OWNER.ENEMY && dist(wx, wy, b.x, b.y) < 120) {
                         b.takeDamage(100);
                     }
                 }
                 for (const b of this.baldies) {
-                    if (b.owner === OWNER.ENEMY && !b.dead && dist(wx, wy, b.x, b.y) < 100) {
+                    if (b.owner === OWNER.ENEMY && !b.dead && b.visible && dist(wx, wy, b.x, b.y) < 100) {
                         b.takeDamage(40, this);
                     }
                 }
-                break;
-            }
-            case 'angel': {
-                // Angel of Death - kills all enemies in area
-                for (const b of this.baldies) {
-                    if (b.owner === OWNER.ENEMY && !b.dead && dist(wx, wy, b.x, b.y) < 80) {
-                        b.takeDamage(200, this);
+                // Storm erodes terrain
+                for (let dy = -3; dy <= 3; dy++) {
+                    for (let dx = -3; dx <= 3; dx++) {
+                        const tile = worldToTile(wx, wy);
+                        const tx = tile.x + dx, ty = tile.y + dy;
+                        if (inBounds(tx, ty) && Math.random() < 0.3) {
+                            const t = this.map.getTerrain(tx, ty);
+                            if (t === TERRAIN.SAND || t === TERRAIN.DIRT) {
+                                this.map.tiles[ty][tx] = TERRAIN.WATER;
+                            }
+                        }
                     }
                 }
-                this.particles.addBurst(wx, wy, '#ffffff', 20);
                 break;
             }
-            case 'heal': {
-                this.particles.addHeal(wx, wy);
-                // Heal all player baldies in area
+            case 'armageddon': {
+                // ARMAGEDDON! All become soldiers and fight
+                this.addMessage('ARMAGEDDON!', 'enemy');
+                this.particles.addBurst(wx, wy, '#ff0000', 30);
+                this.audio.play('earthquake');
+
+                // Convert all to soldiers
                 for (const b of this.baldies) {
-                    if (b.owner === OWNER.PLAYER && !b.dead && dist(wx, wy, b.x, b.y) < 100) {
-                        b.hp = Math.min(b.maxHp, b.hp + 50);
+                    if (b.dead) continue;
+                    if (b.insideBuilding) {
+                        b.insideBuilding.exitBuilding(b, this.map);
                     }
+                    b.changeType(BALDIE_TYPE.SOLDIER);
+                    // Move all toward center
+                    const cx = MAP_WIDTH * TILE_SIZE / 2 + randFloat(-100, 100);
+                    const cy = MAP_HEIGHT * TILE_SIZE / 2 + randFloat(-100, 100);
+                    b.moveTo(cx, cy, this);
                 }
                 break;
             }
@@ -415,19 +583,24 @@ class Game {
         return true;
     }
 
-    checkPowerUnlocks() {
-        document.getElementById('btn-lightning').disabled = !this.playerInventions.has('unlock_lightning');
-        document.getElementById('btn-earthquake').disabled = !this.playerInventions.has('unlock_earthquake');
-        document.getElementById('btn-angel').disabled = !this.playerInventions.has('unlock_angel');
-        document.getElementById('btn-heal').disabled = !this.playerInventions.has('unlock_heal');
+    // === BUILDING INSPECTION ===
+
+    inspectBuilding(wx, wy) {
+        const tile = worldToTile(wx, wy);
+        const building = this.map.getBuildingAt(tile.x, tile.y);
+
+        if (building && building.built && building.owner === OWNER.PLAYER) {
+            this.inspectedBuilding = building;
+            return building;
+        }
+        this.inspectedBuilding = null;
+        return null;
     }
 
     changeSelectedType(newType) {
         if (this.selectedBaldies.length > 0) {
             for (const b of this.selectedBaldies) {
-                if (b.insideBuilding) {
-                    b.insideBuilding.exitBuilding(b);
-                }
+                if (b.insideBuilding) b.insideBuilding.exitBuilding(b, this.map);
                 b.changeType(newType);
             }
             this.audio.play('click');
@@ -435,7 +608,6 @@ class Game {
     }
 
     evictFromBuildings() {
-        // Eject all player baldies from buildings of the selected type
         for (const building of this.buildings) {
             if (building.owner !== OWNER.PLAYER) continue;
             for (const occ of [...building.occupants]) {
@@ -452,27 +624,30 @@ class Game {
 
     getStats() {
         const playerBaldies = this.baldies.filter(b => b.owner === OWNER.PLAYER && !b.dead);
-        const insideCount = this.baldies.filter(
-            b => b.owner === OWNER.PLAYER && !b.dead && b.insideBuilding
-        ).length;
+        const insideBaldies = this.buildings
+            .filter(b => b.owner === OWNER.PLAYER)
+            .reduce((arr, b) => arr.concat(b.occupants), []);
+
+        const countType = (type) => {
+            return playerBaldies.filter(b => b.type === type && b.visible).length +
+                insideBaldies.filter(b => b.type === type).length;
+        };
+
+        const houses = this.buildings.filter(
+            b => b.owner === OWNER.PLAYER && b.built && b.type === BUILDING_TYPE.HOUSE
+        );
 
         return {
-            total: playerBaldies.length + insideCount,
-            workers: playerBaldies.filter(b => b.type === BALDIE_TYPE.WORKER).length +
-                this.buildings.filter(b => b.owner === OWNER.PLAYER).reduce(
-                    (sum, b) => sum + b.occupants.filter(o => o.type === BALDIE_TYPE.WORKER).length, 0),
-            builders: playerBaldies.filter(b => b.type === BALDIE_TYPE.BUILDER).length +
-                this.buildings.filter(b => b.owner === OWNER.PLAYER).reduce(
-                    (sum, b) => sum + b.occupants.filter(o => o.type === BALDIE_TYPE.BUILDER).length, 0),
-            scientists: playerBaldies.filter(b => b.type === BALDIE_TYPE.SCIENTIST).length +
-                this.buildings.filter(b => b.owner === OWNER.PLAYER).reduce(
-                    (sum, b) => sum + b.occupants.filter(o => o.type === BALDIE_TYPE.SCIENTIST).length, 0),
-            soldiers: playerBaldies.filter(b => b.type === BALDIE_TYPE.SOLDIER).length +
-                this.buildings.filter(b => b.owner === OWNER.PLAYER).reduce(
-                    (sum, b) => sum + b.occupants.filter(o => o.type === BALDIE_TYPE.SOLDIER).length, 0),
+            total: playerBaldies.length + insideBaldies.length,
+            workers: countType(BALDIE_TYPE.WORKER),
+            builders: countType(BALDIE_TYPE.BUILDER),
+            scientists: countType(BALDIE_TYPE.SCIENTIST),
+            soldiers: countType(BALDIE_TYPE.SOLDIER),
             territory: this.map.countTerritory(OWNER.PLAYER).percent,
             researchLevel: this.playerResearchLevel,
-            powerPoints: this.playerPowerPoints
+            energy: this.energy,
+            houseCount: houses.length,
+            canAngelWings: this.canUseAngelWings()
         };
     }
 }
