@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Baldies Reborn</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="game-canvas"></canvas>
+        <div id="hud">
+            <div id="hud-top">
+                <div id="resource-bar">
+                    <div class="resource" id="pop-display">
+                        <span class="resource-icon">👨‍🦲</span>
+                        <span id="population-count">0</span>
+                    </div>
+                    <div class="resource" id="territory-display">
+                        <span class="resource-icon">🏴</span>
+                        <span id="territory-count">0%</span>
+                    </div>
+                    <div class="resource" id="research-display">
+                        <span class="resource-icon">🔬</span>
+                        <span id="research-level">0</span>
+                    </div>
+                </div>
+                <div id="game-speed">
+                    <button id="btn-pause" title="Pause">⏸</button>
+                    <button id="btn-play" title="Normal Speed" class="active">▶</button>
+                    <button id="btn-fast" title="Fast">⏩</button>
+                </div>
+            </div>
+            <div id="hud-bottom">
+                <div id="type-buttons">
+                    <button class="type-btn" data-type="worker" title="Workers (breed in houses)">
+                        <div class="btn-icon worker-icon"></div>
+                        <span>Workers</span>
+                        <span class="type-count" id="worker-count">0</span>
+                    </button>
+                    <button class="type-btn" data-type="builder" title="Builders (construct buildings)">
+                        <div class="btn-icon builder-icon"></div>
+                        <span>Builders</span>
+                        <span class="type-count" id="builder-count">0</span>
+                    </button>
+                    <button class="type-btn" data-type="scientist" title="Scientists (research inventions)">
+                        <div class="btn-icon scientist-icon"></div>
+                        <span>Scientists</span>
+                        <span class="type-count" id="scientist-count">0</span>
+                    </button>
+                    <button class="type-btn" data-type="soldier" title="Soldiers (fight enemies)">
+                        <div class="btn-icon soldier-icon"></div>
+                        <span>Soldiers</span>
+                        <span class="type-count" id="soldier-count">0</span>
+                    </button>
+                </div>
+                <div id="action-buttons">
+                    <button class="action-btn" id="btn-build-house" title="Build House">🏠</button>
+                    <button class="action-btn" id="btn-build-barracks" title="Build Barracks">⚔️</button>
+                    <button class="action-btn" id="btn-build-lab" title="Build Lab">🧪</button>
+                    <button class="action-btn" id="btn-build-tower" title="Build Tower">🗼</button>
+                </div>
+                <div id="selection-info">
+                    <span id="selection-text">Click to select</span>
+                </div>
+                <div id="special-powers">
+                    <button class="power-btn" id="btn-lightning" title="Lightning Strike" disabled>⚡</button>
+                    <button class="power-btn" id="btn-earthquake" title="Earthquake" disabled>🌋</button>
+                    <button class="power-btn" id="btn-angel" title="Angel of Death" disabled>👼</button>
+                    <button class="power-btn" id="btn-heal" title="Healing Rain" disabled>💚</button>
+                </div>
+            </div>
+        </div>
+        <div id="minimap-container">
+            <canvas id="minimap-canvas" width="180" height="180"></canvas>
+        </div>
+        <div id="message-log"></div>
+    </div>
+
+    <div id="main-menu" class="overlay">
+        <div class="menu-content">
+            <h1>BALDIES REBORN</h1>
+            <p class="subtitle">A tribute to the 1995 classic</p>
+            <button id="btn-new-game" class="menu-btn">New Game</button>
+            <button id="btn-skirmish" class="menu-btn">Skirmish</button>
+            <button id="btn-how-to-play" class="menu-btn">How to Play</button>
+            <div id="how-to-play" class="hidden">
+                <h3>How to Play</h3>
+                <ul>
+                    <li><b>Workers</b> - Place in houses to breed more baldies</li>
+                    <li><b>Builders</b> - Select and click empty land to build structures</li>
+                    <li><b>Scientists</b> - Place in labs to research inventions</li>
+                    <li><b>Soldiers</b> - Select and send to attack enemies</li>
+                </ul>
+                <h4>Controls</h4>
+                <ul>
+                    <li><b>Left Click</b> - Select / Command</li>
+                    <li><b>Right Click</b> - Deselect</li>
+                    <li><b>WASD / Arrow Keys</b> - Scroll map</li>
+                    <li><b>Mouse Wheel</b> - Zoom</li>
+                    <li><b>1-4</b> - Select baldie type</li>
+                    <li><b>Space</b> - Pause/Resume</li>
+                </ul>
+                <h4>Goal</h4>
+                <p>Grow your population, research inventions, build an army, and eliminate all enemy baldies!</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="victory-screen" class="overlay hidden">
+        <div class="menu-content">
+            <h1>VICTORY!</h1>
+            <p>You have eliminated all enemy baldies!</p>
+            <button id="btn-victory-menu" class="menu-btn">Main Menu</button>
+        </div>
+    </div>
+
+    <div id="defeat-screen" class="overlay hidden">
+        <div class="menu-content">
+            <h1>DEFEAT</h1>
+            <p>All your baldies have been eliminated.</p>
+            <button id="btn-defeat-menu" class="menu-btn">Main Menu</button>
+        </div>
+    </div>
+
+    <script src="js/constants.js"></script>
+    <script src="js/utils.js"></script>
+    <script src="js/map.js"></script>
+    <script src="js/buildings.js"></script>
+    <script src="js/baldie.js"></script>
+    <script src="js/particles.js"></script>
+    <script src="js/ai.js"></script>
+    <script src="js/audio.js"></script>
+    <script src="js/renderer.js"></script>
+    <script src="js/game.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/main.js"></script>
+</body>
+</html>
