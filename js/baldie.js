@@ -132,7 +132,15 @@ class Baldie {
         if (this.idleTimer > 60 + Math.random() * 90) {
             this.idleTimer = 0;
 
-            // Look for damaged buildings to repair
+            // Keep at least 1 free builder available for construction commands
+            // Only enter buildings if there's another free builder outside
+            const freeBuilders = game.baldies.filter(b =>
+                b.owner === this.owner && b.type === BALDIE_TYPE.BUILDER &&
+                !b.dead && b.visible && (b.state === 'idle' || b.state === 'moving')
+            );
+            const shouldStayFree = freeBuilders.length <= 1;
+
+            // Look for damaged buildings to repair (always prioritize this)
             const damagedBuildings = game.buildings.filter(b =>
                 b.owner === this.owner && b.built && b.hp < b.maxHp * 0.9 &&
                 !b.occupants.some(o => o.type === BALDIE_TYPE.BUILDER)
@@ -146,6 +154,12 @@ class Baldie {
                 const target = damagedBuildings[0];
                 this.targetBuilding = target;
                 this.state = 'entering';
+                return;
+            }
+
+            // If we're the last free builder, stay outside for construction
+            if (shouldStayFree) {
+                this._wanderNearBuildings(game, 5);
                 return;
             }
 

@@ -509,10 +509,32 @@ class Game {
         }
 
         const needed = BUILDING_COSTS[type].builders;
-        const freeBuilders = this.baldies.filter(
+
+        // First check for free builders on the map
+        let freeBuilders = this.baldies.filter(
             b => b.owner === OWNER.PLAYER && b.type === BALDIE_TYPE.BUILDER &&
                 !b.dead && b.visible && (b.state === 'idle' || b.state === 'moving')
         );
+
+        // If not enough free builders, pull them from buildings
+        if (freeBuilders.length < needed) {
+            const deficit = needed - freeBuilders.length;
+            const buildingsWithBuilders = this.buildings.filter(b =>
+                b.owner === OWNER.PLAYER && b.built &&
+                b.occupants.some(o => o.type === BALDIE_TYPE.BUILDER)
+            );
+
+            let pulled = 0;
+            for (const building of buildingsWithBuilders) {
+                if (pulled >= deficit) break;
+                const builderInside = building.occupants.find(o => o.type === BALDIE_TYPE.BUILDER);
+                if (builderInside) {
+                    building.exitBuilding(builderInside, this.map);
+                    freeBuilders.push(builderInside);
+                    pulled++;
+                }
+            }
+        }
 
         if (freeBuilders.length < needed) {
             this.audio.play('error');
