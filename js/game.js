@@ -290,11 +290,15 @@ class Game {
                     this.heldBaldie = null;
                     this.audio.play('click');
 
-                    // Auto-change type based on building
+                    // Auto-change type based on building (the original's training mechanic)
+                    // Specialized buildings convert the baldie's type on entry.
+                    // Houses are multipurpose — use the interior panel rooms to pick a role.
                     if (building.type === BUILDING_TYPE.LAB && baldie.type !== BALDIE_TYPE.SCIENTIST) {
                         baldie.changeType(BALDIE_TYPE.SCIENTIST);
+                        this.addMessage('Trained as scientist!', 'default');
                     } else if (building.type === BUILDING_TYPE.BARRACKS && baldie.type !== BALDIE_TYPE.SOLDIER) {
                         baldie.changeType(BALDIE_TYPE.SOLDIER);
+                        this.addMessage('Trained as soldier!', 'default');
                     }
                     return;
                 } else {

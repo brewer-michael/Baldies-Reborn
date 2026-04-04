@@ -81,14 +81,19 @@ class UIController {
                 if (!building) return;
 
                 if (this.game.heldBaldie) {
-                    // Drop held baldie into this room, changing their type
+                    // Drop held baldie into this room, training them as that type
                     const b = this.game.heldBaldie;
+                    const oldType = b.type;
                     b.changeType(type);
                     if (building.enterBuilding(b)) {
                         this.game.heldBaldie = null;
                         this.game.audio.play('click');
+                        if (oldType !== type) {
+                            this.game.addMessage(`Trained as ${type}!`, 'default');
+                        }
                     } else {
-                        // Building full, put baldie back
+                        // Building full, revert type and put baldie back
+                        b.changeType(oldType);
                         b.visible = true;
                         b.state = 'idle';
                         this.game.heldBaldie = null;
