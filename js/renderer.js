@@ -39,6 +39,7 @@ class Renderer {
         this._renderAnimals(game);
         this._renderBaldies(game);
         game.particles.render(this.ctx, this.camera);
+        this._renderConvertBox(game);
 
         this.ctx.restore();
     }
@@ -500,6 +501,28 @@ class Renderer {
             this.ctx.fillStyle = hpPct > 0.5 ? '#44cc44' : hpPct > 0.25 ? '#cccc44' : '#cc4444';
             this.ctx.fillRect(sx - 8, sy - 24 + bobY, 16 * hpPct, 3);
         }
+    }
+
+    _renderConvertBox(game) {
+        if (!game.convertDragBox) return;
+        const box = game.convertDragBox;
+        const x = Math.min(box.startX, box.endX) - this.camera.x;
+        const y = Math.min(box.startY, box.endY) - this.camera.y;
+        const w = Math.abs(box.endX - box.startX);
+        const h = Math.abs(box.endY - box.startY);
+
+        const color = game.convertMode ? BALDIE_COLORS[game.convertMode].body : '#ffcc00';
+        this.ctx.strokeStyle = color;
+        this.ctx.lineWidth = 2;
+        this.ctx.setLineDash([4, 4]);
+        this.ctx.strokeRect(x, y, w, h);
+        this.ctx.setLineDash([]);
+        this.ctx.fillStyle = color.replace(')', ',0.1)').replace('rgb', 'rgba');
+        // Simple alpha overlay
+        this.ctx.globalAlpha = 0.15;
+        this.ctx.fillStyle = color;
+        this.ctx.fillRect(x, y, w, h);
+        this.ctx.globalAlpha = 1;
     }
 
     _renderAnimals(game) {

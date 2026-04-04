@@ -20,6 +20,8 @@ class Game {
         this.handY = 0;
 
         // Player state
+        this.convertMode = null; // role type icon selected for conversion
+        this.convertDragBox = null; // visual drag box for area conversion
         this.buildMode = null;
         this.powerMode = null;
         this.spadeMode = null; // 'dig' or 'fill'
@@ -240,6 +242,51 @@ class Game {
     }
 
     // === HAND CURSOR MECHANICS ===
+
+    // === ROLE CONVERSION (the original's core mechanic) ===
+    // Select a type icon, then click a baldie to instantly convert them
+
+    convertBaldieAt(wx, wy, newType) {
+        for (const b of this.baldies) {
+            if (b.dead || !b.visible || b.owner !== OWNER.PLAYER) continue;
+            if (dist(wx, wy, b.x, b.y) < 15) {
+                if (b.type !== newType) {
+                    b.changeType(newType);
+                    this.particles.addBurst(b.x, b.y, BALDIE_COLORS[newType].body, 6);
+                    this.audio.play('click');
+                    this.addMessage(`Converted to ${newType}!`, 'default');
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Convert all baldies in a rectangular area (drag-to-convert)
+    convertBaldiesInRect(x1, y1, x2, y2, newType) {
+        const minX = Math.min(x1, x2);
+        const maxX = Math.max(x1, x2);
+        const minY = Math.min(y1, y2);
+        const maxY = Math.max(y1, y2);
+        let count = 0;
+
+        for (const b of this.baldies) {
+            if (b.owner !== OWNER.PLAYER || b.dead || !b.visible) continue;
+            if (b.x >= minX && b.x <= maxX && b.y >= minY && b.y <= maxY) {
+                if (b.type !== newType) {
+                    b.changeType(newType);
+                    count++;
+                }
+            }
+        }
+
+        if (count > 0) {
+            this.particles.addBurst((x1 + x2) / 2, (y1 + y2) / 2, BALDIE_COLORS[newType].body, 8);
+            this.audio.play('click');
+            this.addMessage(`Converted ${count} to ${newType}!`, 'default');
+        }
+        return count;
+    }
 
     pickUpBaldie(wx, wy) {
         if (this.heldBaldie) return null;

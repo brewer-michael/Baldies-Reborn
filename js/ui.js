@@ -15,6 +15,9 @@ class UIController {
         this.spadeHeld = false; // mouse held for continuous spade use
         // Angel wings two-step: first click sets source, second sets destination
         this.angelWingsSource = null;
+        // Convert mode drag box (select role icon, then drag to convert area)
+        this.convertDragStart = null;
+        this.convertDragBox = null;
     }
 
     init() {
@@ -32,8 +35,14 @@ class UIController {
         document.addEventListener('keydown', (e) => this._onKeyDown(e));
         document.addEventListener('keyup', (e) => this._onKeyUp(e));
 
-        // Type buttons are informational only now — baldies are autonomous
-        // Types are changed by dropping into buildings (labs → scientist, barracks → soldier)
+        // Type buttons — select a role icon, then click a baldie to convert them
+        // (the original Baldies mechanic: icon → click → instant convert)
+        document.querySelectorAll('.type-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const type = btn.dataset.type;
+                this._setConvertMode(type);
+            });
+        });
 
         // Build buttons
         document.getElementById('btn-build-house').addEventListener('click', () => this._setBuildMode(BUILDING_TYPE.HOUSE));
@@ -175,6 +184,21 @@ class UIController {
                 return;
             }
 
+            // Convert mode: click a baldie to instantly change their type,
+            // or start a drag to convert all baldies in an area
+            if (this.game.convertMode) {
+                if (this.game.convertBaldieAt(world.x, world.y, this.game.convertMode)) {
+                    return; // Converted a single baldie
+                }
+                // Start drag-to-convert box
+                this.convertDragStart = { x: world.x, y: world.y };
+                this.convertDragBox = {
+                    startX: world.x, startY: world.y,
+                    endX: world.x, endY: world.y
+                };
+                return;
+            }
+
             // Close interior panel if clicking elsewhere
             if (this.game.inspectedBuilding) {
                 this.game.inspectedBuilding = null;
@@ -204,6 +228,13 @@ class UIController {
         this.mouseScreenY = e.clientY;
         this.game.handX = world.x;
         this.game.handY = world.y;
+
+        // Update convert drag box
+        if (this.convertDragBox) {
+            this.convertDragBox.endX = world.x;
+            this.convertDragBox.endY = world.y;
+            this.game.convertDragBox = this.convertDragBox;
+        }
 
         if (this.isScrolling) {
             const dx = e.clientX - this.lastMouseX;
@@ -237,6 +268,22 @@ class UIController {
     _onMouseUp(e) {
         if (e.button === 0) {
             this.spadeHeld = false;
+
+            // Finish convert drag-to-convert
+            if (this.convertDragBox && this.game.convertMode) {
+                const box = this.convertDragBox;
+                const dx = Math.abs(box.endX - box.startX);
+                const dy = Math.abs(box.endY - box.startY);
+                if (dx > 10 || dy > 10) {
+                    this.game.convertBaldiesInRect(
+                        box.startX, box.startY, box.endX, box.endY,
+                        this.game.convertMode
+                    );
+                }
+            }
+            this.convertDragStart = null;
+            this.convertDragBox = null;
+            this.game.convertDragBox = null;
         }
         if (e.button === 1) this.isScrolling = false;
     }
@@ -277,6 +324,10 @@ class UIController {
             case 's': case 'ArrowDown': this.scrollKeys.down = true; break;
             case 'a': case 'ArrowLeft': this.scrollKeys.left = true; break;
             case 'd': case 'ArrowRight': this.scrollKeys.right = true; break;
+            case '1': this._setConvertMode(BALDIE_TYPE.WORKER); break;
+            case '2': this._setConvertMode(BALDIE_TYPE.BUILDER); break;
+            case '3': this._setConvertMode(BALDIE_TYPE.SOLDIER); break;
+            case '4': this._setConvertMode(BALDIE_TYPE.SCIENTIST); break;
             case ' ':
                 e.preventDefault();
                 this._setSpeed(this.game.gameSpeed === 0 ? 1 : 0);
@@ -355,10 +406,30 @@ class UIController {
         this.game.audio.play('click');
     }
 
+    _setConvertMode(type) {
+        if (this.game.convertMode === type) {
+            // Toggle off
+            this.game.convertMode = null;
+        } else {
+            this._clearModes();
+            this.game.convertMode = type;
+        }
+        this._updateTypeButtons();
+        this.game.audio.play('click');
+    }
+
+    _updateTypeButtons() {
+        document.querySelectorAll('.type-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.type === this.game.convertMode);
+        });
+    }
+
     _clearModes() {
+        this.game.convertMode = null;
         this.game.buildMode = null;
         this.game.powerMode = null;
         this.game.spadeMode = null;
+        this._updateTypeButtons();
         this._updateActionButtons();
         this._updatePowerButtons();
         this._updateToolButtons();
@@ -491,6 +562,8 @@ class UIController {
         const canvas = this.renderer.canvas;
         if (this.game.heldBaldie || this.game.heldAnimal) {
             canvas.style.cursor = 'grabbing';
+        } else if (this.game.convertMode) {
+            canvas.style.cursor = 'pointer';
         } else if (this.game.buildMode) {
             canvas.style.cursor = 'crosshair';
         } else if (this.game.spadeMode) {
@@ -534,7 +607,9 @@ class UIController {
 
         // Status info
         const selText = document.getElementById('selection-text');
-        if (this.game.heldAnimal) {
+        if (this.game.convertMode) {
+            selText.textContent = `Click baldie to make ${this.game.convertMode} (or drag area)`;
+        } else if (this.game.heldAnimal) {
             selText.textContent = `Holding ${this.game.heldAnimal.type} - drop into lab!`;
         } else if (this.game.heldBaldie) {
             selText.textContent = `Holding ${this.game.heldBaldie.type} - click to drop`;
