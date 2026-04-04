@@ -18,7 +18,6 @@ class Baldie {
         this.targetEnemy = null;
         this.insideBuilding = null;
         this.visible = true;
-        this.selected = false;
         this.attackTimer = 0;
         this.animTimer = 0;
         this.animFrame = 0;
@@ -27,6 +26,8 @@ class Baldie {
         this.dead = false;
         this.idleTimer = 0;
         this.wanderTarget = null;
+        this.homeBuilding = null; // the building this baldie "belongs" to
+        this.patrolDirection = Math.random() < 0.5 ? 1 : -1;
         // Angel wings flight
         this.flyTargetX = 0;
         this.flyTargetY = 0;
@@ -75,28 +76,218 @@ class Baldie {
     _updateIdle(game) {
         this.idleTimer++;
 
-        // Soldiers auto-attack nearby enemies
-        if (this.type === BALDIE_TYPE.SOLDIER) {
-            const nearby = game.findNearestEnemy(this.x, this.y, this.owner, 200);
-            if (nearby) {
-                this.targetEnemy = nearby;
+        // All types check for enemies if attacked (self-defense)
+        if (this.type !== BALDIE_TYPE.SOLDIER) {
+            const threat = game.findNearestEnemy(this.x, this.y, this.owner, 40);
+            if (threat) {
+                this.targetEnemy = threat;
                 this.state = 'fighting';
                 return;
             }
         }
 
-        // Wander a bit when idle
-        if (this.idleTimer > 120 + Math.random() * 180) {
+        switch (this.type) {
+            case BALDIE_TYPE.SOLDIER:
+                this._idleSoldier(game);
+                break;
+            case BALDIE_TYPE.BUILDER:
+                this._idleBuilder(game);
+                break;
+            case BALDIE_TYPE.SCIENTIST:
+                this._idleScientist(game);
+                break;
+            case BALDIE_TYPE.WORKER:
+            default:
+                this._idleWorker(game);
+                break;
+        }
+    }
+
+    // Workers wander near their home building and generate energy
+    _idleWorker(game) {
+        this._assignHomeIfNeeded(game, BUILDING_TYPE.HOUSE);
+
+        if (this.idleTimer > 90 + Math.random() * 120) {
             this.idleTimer = 0;
-            const tile = worldToTile(this.x, this.y);
-            const dx = randInt(-3, 3);
-            const dy = randInt(-3, 3);
+
+            // Wander near home building if we have one
+            if (this.homeBuilding && this.homeBuilding.built) {
+                const tile = worldToTile(this.homeBuilding.x, this.homeBuilding.y);
+                const dx = randInt(-4, 4);
+                const dy = randInt(-4, 4);
+                const ntx = tile.x + dx;
+                const nty = tile.y + dy;
+                if (game.map.isWalkable(ntx, nty)) {
+                    const wpos = tileToWorld(ntx, nty);
+                    this.moveTo(wpos.x, wpos.y, game);
+                }
+            } else {
+                this._wanderRandomly(game, 3);
+            }
+        }
+    }
+
+    // Builders seek out damaged buildings to repair, then wander
+    _idleBuilder(game) {
+        if (this.idleTimer > 60 + Math.random() * 90) {
+            this.idleTimer = 0;
+
+            // Keep at least 1 free builder available for construction commands
+            // Only enter buildings if there's another free builder outside
+            const freeBuilders = game.baldies.filter(b =>
+                b.owner === this.owner && b.type === BALDIE_TYPE.BUILDER &&
+                !b.dead && b.visible && (b.state === 'idle' || b.state === 'moving')
+            );
+            const shouldStayFree = freeBuilders.length <= 1;
+
+            // Look for damaged buildings to repair (always prioritize this)
+            const damagedBuildings = game.buildings.filter(b =>
+                b.owner === this.owner && b.built && b.hp < b.maxHp * 0.9 &&
+                !b.occupants.some(o => o.type === BALDIE_TYPE.BUILDER)
+            );
+
+            if (damagedBuildings.length > 0) {
+                // Go to the nearest damaged building
+                damagedBuildings.sort((a, b) =>
+                    dist(this.x, this.y, a.x, a.y) - dist(this.x, this.y, b.x, b.y)
+                );
+                const target = damagedBuildings[0];
+                this.targetBuilding = target;
+                this.state = 'entering';
+                return;
+            }
+
+            // If we're the last free builder, stay outside for construction
+            if (shouldStayFree) {
+                this._wanderNearBuildings(game, 5);
+                return;
+            }
+
+            // Look for houses without a builder for maintenance
+            const unmaintainedHouses = game.buildings.filter(b =>
+                b.owner === this.owner && b.built && b.type === BUILDING_TYPE.HOUSE &&
+                !b.occupants.some(o => o.type === BALDIE_TYPE.BUILDER) &&
+                b.occupants.length < b.capacity
+            );
+
+            if (unmaintainedHouses.length > 0) {
+                unmaintainedHouses.sort((a, b) =>
+                    dist(this.x, this.y, a.x, a.y) - dist(this.x, this.y, b.x, b.y)
+                );
+                const target = unmaintainedHouses[0];
+                this.targetBuilding = target;
+                this.state = 'entering';
+                return;
+            }
+
+            // Otherwise wander near buildings
+            this._wanderNearBuildings(game, 5);
+        }
+    }
+
+    // Scientists wander near labs
+    _idleScientist(game) {
+        if (this.idleTimer > 100 + Math.random() * 150) {
+            this.idleTimer = 0;
+
+            // Look for labs with capacity
+            const labs = game.buildings.filter(b =>
+                b.owner === this.owner && b.built && b.type === BUILDING_TYPE.LAB &&
+                b.occupants.length < b.capacity
+            );
+
+            if (labs.length > 0) {
+                labs.sort((a, b) =>
+                    dist(this.x, this.y, a.x, a.y) - dist(this.x, this.y, b.x, b.y)
+                );
+                const target = labs[0];
+                this.targetBuilding = target;
+                this.state = 'entering';
+                return;
+            }
+
+            // Wander near labs or home
+            this._wanderNearBuildings(game, 4);
+        }
+    }
+
+    // Soldiers roam and auto-engage enemies
+    _idleSoldier(game) {
+        // Always look for enemies
+        const nearby = game.findNearestEnemy(this.x, this.y, this.owner, 250);
+        if (nearby) {
+            this.targetEnemy = nearby;
+            this.state = 'fighting';
+            return;
+        }
+
+        if (this.idleTimer > 80 + Math.random() * 100) {
+            this.idleTimer = 0;
+
+            // Patrol: alternate between wandering near base and ranging out
+            if (Math.random() < 0.3) {
+                // Range outward in patrol direction
+                const tile = worldToTile(this.x, this.y);
+                const dx = this.patrolDirection * randInt(3, 8);
+                const dy = randInt(-4, 4);
+                const ntx = clamp(tile.x + dx, 2, MAP_WIDTH - 2);
+                const nty = clamp(tile.y + dy, 2, MAP_HEIGHT - 2);
+                if (game.map.isWalkable(ntx, nty)) {
+                    const wpos = tileToWorld(ntx, nty);
+                    this.moveTo(wpos.x, wpos.y, game);
+                }
+                // Occasionally reverse patrol direction
+                if (Math.random() < 0.2) this.patrolDirection *= -1;
+            } else {
+                // Wander near own buildings (defensive patrol)
+                this._wanderNearBuildings(game, 6);
+            }
+        }
+    }
+
+    _assignHomeIfNeeded(game, buildingType) {
+        if (this.homeBuilding && this.homeBuilding.hp > 0) return;
+        // Find nearest building of this type owned by us
+        const buildings = game.buildings.filter(b =>
+            b.owner === this.owner && b.built && b.type === buildingType
+        );
+        if (buildings.length > 0) {
+            buildings.sort((a, b) =>
+                dist(this.x, this.y, a.x, a.y) - dist(this.x, this.y, b.x, b.y)
+            );
+            this.homeBuilding = buildings[0];
+        }
+    }
+
+    _wanderRandomly(game, range) {
+        const tile = worldToTile(this.x, this.y);
+        const dx = randInt(-range, range);
+        const dy = randInt(-range, range);
+        const ntx = tile.x + dx;
+        const nty = tile.y + dy;
+        if (game.map.isWalkable(ntx, nty)) {
+            const wpos = tileToWorld(ntx, nty);
+            this.moveTo(wpos.x, wpos.y, game);
+        }
+    }
+
+    _wanderNearBuildings(game, range) {
+        const myBuildings = game.buildings.filter(b =>
+            b.owner === this.owner && b.built
+        );
+        if (myBuildings.length > 0) {
+            const building = myBuildings[Math.floor(Math.random() * myBuildings.length)];
+            const tile = worldToTile(building.x, building.y);
+            const dx = randInt(-range, range);
+            const dy = randInt(-range, range);
             const ntx = tile.x + dx;
             const nty = tile.y + dy;
             if (game.map.isWalkable(ntx, nty)) {
                 const wpos = tileToWorld(ntx, nty);
                 this.moveTo(wpos.x, wpos.y, game);
             }
+        } else {
+            this._wanderRandomly(game, range);
         }
     }
 

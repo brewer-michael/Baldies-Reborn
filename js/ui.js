@@ -4,7 +4,6 @@ class UIController {
     constructor(game, renderer) {
         this.game = game;
         this.renderer = renderer;
-        this.isDragging = false;
         this.isScrolling = false;
         this.scrollKeys = { up: false, down: false, left: false, right: false };
         this.lastMouseX = 0;
@@ -14,6 +13,11 @@ class UIController {
         this.mouseScreenX = 0;
         this.mouseScreenY = 0;
         this.spadeHeld = false; // mouse held for continuous spade use
+        // Angel wings two-step: first click sets source, second sets destination
+        this.angelWingsSource = null;
+        // Convert mode drag box (select role icon, then drag to convert area)
+        this.convertDragStart = null;
+        this.convertDragBox = null;
     }
 
     init() {
@@ -31,12 +35,12 @@ class UIController {
         document.addEventListener('keydown', (e) => this._onKeyDown(e));
         document.addEventListener('keyup', (e) => this._onKeyUp(e));
 
-        // Type buttons - in Baldies you change type by dropping into buildings,
-        // but we also allow click-to-convert for convenience
+        // Type buttons — select a role icon, then click a baldie to convert them
+        // (the original Baldies mechanic: icon → click → instant convert)
         document.querySelectorAll('.type-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const type = btn.dataset.type;
-                this._toggleTypeFilter(type);
+                this._setConvertMode(type);
             });
         });
 
@@ -86,14 +90,19 @@ class UIController {
                 if (!building) return;
 
                 if (this.game.heldBaldie) {
-                    // Drop held baldie into this room, changing their type
+                    // Drop held baldie into this room, training them as that type
                     const b = this.game.heldBaldie;
+                    const oldType = b.type;
                     b.changeType(type);
                     if (building.enterBuilding(b)) {
                         this.game.heldBaldie = null;
                         this.game.audio.play('click');
+                        if (oldType !== type) {
+                            this.game.addMessage(`Trained as ${type}!`, 'default');
+                        }
                     } else {
-                        // Building full, put baldie back
+                        // Building full, revert type and put baldie back
+                        b.changeType(oldType);
                         b.visible = true;
                         b.state = 'idle';
                         this.game.heldBaldie = null;
@@ -113,6 +122,12 @@ class UIController {
         this.mouseWorldY = world.y;
 
         if (e.button === 0) { // Left click
+            // If holding an animal, drop it
+            if (this.game.heldAnimal) {
+                this.game.dropAnimal(world.x, world.y);
+                return;
+            }
+
             // If holding a baldie, drop it
             if (this.game.heldBaldie) {
                 this.game.dropBaldie(world.x, world.y);
@@ -122,9 +137,18 @@ class UIController {
             // Power mode
             if (this.game.powerMode) {
                 if (this.game.powerMode === 'angel_wings') {
-                    // Angel wings - fly selected baldies to target
-                    this.game.useAngelWings(this.game.selectedBaldies, world.x, world.y);
-                    this.game.clearSelection();
+                    // Angel wings two-step: first click = source, second = destination
+                    if (!this.angelWingsSource) {
+                        this.angelWingsSource = { x: world.x, y: world.y };
+                        this.game.addMessage('Now click destination for Angel Wings!', 'research');
+                        return;
+                    } else {
+                        this.game.useAngelWings(
+                            this.angelWingsSource.x, this.angelWingsSource.y,
+                            world.x, world.y
+                        );
+                        this.angelWingsSource = null;
+                    }
                 } else {
                     this.game.usePower(this.game.powerMode, world.x, world.y);
                 }
@@ -160,6 +184,21 @@ class UIController {
                 return;
             }
 
+            // Convert mode: click a baldie to instantly change their type,
+            // or start a drag to convert all baldies in an area
+            if (this.game.convertMode) {
+                if (this.game.convertBaldieAt(world.x, world.y, this.game.convertMode)) {
+                    return; // Converted a single baldie
+                }
+                // Start drag-to-convert box
+                this.convertDragStart = { x: world.x, y: world.y };
+                this.convertDragBox = {
+                    startX: world.x, startY: world.y,
+                    endX: world.x, endY: world.y
+                };
+                return;
+            }
+
             // Close interior panel if clicking elsewhere
             if (this.game.inspectedBuilding) {
                 this.game.inspectedBuilding = null;
@@ -170,12 +209,10 @@ class UIController {
             const picked = this.game.pickUpBaldie(world.x, world.y);
             if (picked) return;
 
-            // Start drag selection
-            this.isDragging = true;
-            this.game.selectionBox = {
-                startX: world.x, startY: world.y,
-                endX: world.x, endY: world.y
-            };
+            // Try to pick up an animal
+            const animal = this.game.pickUpAnimal(world.x, world.y);
+            if (animal) return;
+
         } else if (e.button === 1) {
             this.isScrolling = true;
             this.lastMouseX = e.clientX;
@@ -192,9 +229,11 @@ class UIController {
         this.game.handX = world.x;
         this.game.handY = world.y;
 
-        if (this.isDragging && this.game.selectionBox) {
-            this.game.selectionBox.endX = world.x;
-            this.game.selectionBox.endY = world.y;
+        // Update convert drag box
+        if (this.convertDragBox) {
+            this.convertDragBox.endX = world.x;
+            this.convertDragBox.endY = world.y;
+            this.game.convertDragBox = this.convertDragBox;
         }
 
         if (this.isScrolling) {
@@ -230,35 +269,37 @@ class UIController {
         if (e.button === 0) {
             this.spadeHeld = false;
 
-            if (this.isDragging) {
-                this.isDragging = false;
-                const world = this.renderer.screenToWorld(e.clientX, e.clientY);
-
-                if (this.game.selectionBox) {
-                    const dx = Math.abs(this.game.selectionBox.endX - this.game.selectionBox.startX);
-                    const dy = Math.abs(this.game.selectionBox.endY - this.game.selectionBox.startY);
-
-                    if (dx > 10 || dy > 10) {
-                        this.game.selectBaldiesInRect(
-                            this.game.selectionBox.startX,
-                            this.game.selectionBox.startY,
-                            this.game.selectionBox.endX,
-                            this.game.selectionBox.endY
-                        );
-                    }
-                    this.game.selectionBox = null;
+            // Finish convert drag-to-convert
+            if (this.convertDragBox && this.game.convertMode) {
+                const box = this.convertDragBox;
+                const dx = Math.abs(box.endX - box.startX);
+                const dy = Math.abs(box.endY - box.startY);
+                if (dx > 10 || dy > 10) {
+                    this.game.convertBaldiesInRect(
+                        box.startX, box.startY, box.endX, box.endY,
+                        this.game.convertMode
+                    );
                 }
             }
+            this.convertDragStart = null;
+            this.convertDragBox = null;
+            this.game.convertDragBox = null;
         }
         if (e.button === 1) this.isScrolling = false;
     }
 
     _onRightClick(e) {
-        const world = this.renderer.screenToWorld(e.clientX, e.clientY);
-
         // Cancel any mode
         if (this.game.buildMode || this.game.powerMode || this.game.spadeMode) {
+            this.angelWingsSource = null;
             this._clearModes();
+            return;
+        }
+
+        // If holding an animal, put it back
+        if (this.game.heldAnimal) {
+            this.game.heldAnimal.held = false;
+            this.game.heldAnimal = null;
             return;
         }
 
@@ -269,13 +310,6 @@ class UIController {
             b.state = 'idle';
             this.game.heldBaldie = null;
             return;
-        }
-
-        // Command selected baldies
-        if (this.game.selectedBaldies.length > 0) {
-            this.game.commandSelectedTo(world.x, world.y);
-        } else {
-            this.game.clearSelection();
         }
     }
 
@@ -290,23 +324,27 @@ class UIController {
             case 's': case 'ArrowDown': this.scrollKeys.down = true; break;
             case 'a': case 'ArrowLeft': this.scrollKeys.left = true; break;
             case 'd': case 'ArrowRight': this.scrollKeys.right = true; break;
-            case '1': this._toggleTypeFilter(BALDIE_TYPE.WORKER); break;
-            case '2': this._toggleTypeFilter(BALDIE_TYPE.BUILDER); break;
-            case '3': this._toggleTypeFilter(BALDIE_TYPE.SCIENTIST); break;
-            case '4': this._toggleTypeFilter(BALDIE_TYPE.SOLDIER); break;
+            case '1': this._setConvertMode(BALDIE_TYPE.WORKER); break;
+            case '2': this._setConvertMode(BALDIE_TYPE.BUILDER); break;
+            case '3': this._setConvertMode(BALDIE_TYPE.SOLDIER); break;
+            case '4': this._setConvertMode(BALDIE_TYPE.SCIENTIST); break;
             case ' ':
                 e.preventDefault();
                 this._setSpeed(this.game.gameSpeed === 0 ? 1 : 0);
                 break;
             case 'Escape':
                 this._clearModes();
-                this.game.clearSelection();
+                this.angelWingsSource = null;
                 this.game.inspectedBuilding = null;
                 document.getElementById('building-interior').classList.add('hidden');
                 if (this.game.heldBaldie) {
                     this.game.heldBaldie.visible = true;
                     this.game.heldBaldie.state = 'idle';
                     this.game.heldBaldie = null;
+                }
+                if (this.game.heldAnimal) {
+                    this.game.heldAnimal.held = false;
+                    this.game.heldAnimal = null;
                 }
                 break;
             case 'h': this._setBuildMode(BUILDING_TYPE.HOUSE); break;
@@ -328,20 +366,6 @@ class UIController {
         }
     }
 
-    _toggleTypeFilter(type) {
-        if (this.game.selectedBaldies.length > 0) {
-            this.game.changeSelectedType(type);
-            this._updateTypeButtons();
-            return;
-        }
-
-        if (this.game.selectedType === type) {
-            this.game.selectedType = null;
-        } else {
-            this.game.selectedType = type;
-        }
-        this._updateTypeButtons();
-    }
 
     _setBuildMode(type) {
         this._clearModes();
@@ -369,25 +393,43 @@ class UIController {
     }
 
     _activateAngelWings() {
-        if (this.game.selectedBaldies.length === 0) {
-            this.game.addMessage('Select baldies first, then click Angel Wings!', 'default');
-            return;
-        }
         if (!this.game.canUseAngelWings()) {
             this.game.addMessage('Need 4 houses and white energy!', 'default');
             this.game.audio.play('error');
             return;
         }
-        // Set power mode for targeting
+        // Two-step: first click source area, then destination
         this._clearModes();
+        this.angelWingsSource = null;
         this.game.powerMode = 'angel_wings';
+        this.game.addMessage('Click source area (near baldies), then destination', 'research');
         this.game.audio.play('click');
     }
 
+    _setConvertMode(type) {
+        if (this.game.convertMode === type) {
+            // Toggle off
+            this.game.convertMode = null;
+        } else {
+            this._clearModes();
+            this.game.convertMode = type;
+        }
+        this._updateTypeButtons();
+        this.game.audio.play('click');
+    }
+
+    _updateTypeButtons() {
+        document.querySelectorAll('.type-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.type === this.game.convertMode);
+        });
+    }
+
     _clearModes() {
+        this.game.convertMode = null;
         this.game.buildMode = null;
         this.game.powerMode = null;
         this.game.spadeMode = null;
+        this._updateTypeButtons();
         this._updateActionButtons();
         this._updatePowerButtons();
         this._updateToolButtons();
@@ -404,12 +446,6 @@ class UIController {
         if (speed === 0) document.getElementById('btn-pause').classList.add('active');
         else if (speed === 1) document.getElementById('btn-play').classList.add('active');
         else document.getElementById('btn-fast').classList.add('active');
-    }
-
-    _updateTypeButtons() {
-        document.querySelectorAll('.type-btn').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.type === this.game.selectedType);
-        });
     }
 
     _updateActionButtons() {
@@ -485,10 +521,16 @@ class UIController {
         if (building.type === BUILDING_TYPE.LAB && counts.scientists > 0) {
             const level = this.game.playerResearchLevel;
             if (level < INVENTIONS.length) {
-                researchInfo.textContent = `Researching: ${INVENTIONS[level].name}`;
+                const needsAnimal = !building.researchAnimalDeposited;
+                researchInfo.textContent = needsAnimal ?
+                    `Next: ${INVENTIONS[level].name} (drop animal in lab!)` :
+                    `Researching: ${INVENTIONS[level].name}`;
             } else {
                 researchInfo.textContent = 'All inventions discovered!';
             }
+            researchInfo.classList.remove('hidden');
+        } else if (building.type === BUILDING_TYPE.LAB) {
+            researchInfo.textContent = 'Need scientists + drop animals for research';
             researchInfo.classList.remove('hidden');
         } else {
             researchInfo.classList.add('hidden');
@@ -503,18 +545,25 @@ class UIController {
         if (this.scrollKeys.right) this.renderer.camera.x += scrollSpeed;
         this._clampCamera();
 
-        // Handle angel wings targeting
-        if (this.game.powerMode === 'angel_wings') {
-            // Will be handled in mousedown
-        }
-
         this._updateHUD();
-        if (this.game.inspectedBuilding) this._updateInteriorPanel();
+
+        // Auto-show/hide interior panel based on game state
+        const interiorPanel = document.getElementById('building-interior');
+        if (this.game.inspectedBuilding) {
+            if (interiorPanel.classList.contains('hidden')) {
+                interiorPanel.classList.remove('hidden');
+            }
+            this._updateInteriorPanel();
+        } else if (!interiorPanel.classList.contains('hidden')) {
+            interiorPanel.classList.add('hidden');
+        }
 
         // Update cursor style
         const canvas = this.renderer.canvas;
-        if (this.game.heldBaldie) {
+        if (this.game.heldBaldie || this.game.heldAnimal) {
             canvas.style.cursor = 'grabbing';
+        } else if (this.game.convertMode) {
+            canvas.style.cursor = 'pointer';
         } else if (this.game.buildMode) {
             canvas.style.cursor = 'crosshair';
         } else if (this.game.spadeMode) {
@@ -547,7 +596,7 @@ class UIController {
         if (awBtn) {
             awBtn.disabled = !stats.canAngelWings;
             awBtn.title = stats.canAngelWings ?
-                'Angel Wings (select baldies first)' :
+                'Angel Wings (click source, then destination)' :
                 `Need ${ANGEL_WINGS_HOUSES} houses (have ${stats.houseCount})`;
         }
 
@@ -556,20 +605,26 @@ class UIController {
         document.getElementById('btn-spade-dig').disabled = !spadeAvail;
         document.getElementById('btn-spade-fill').disabled = !spadeAvail;
 
-        // Selection info
+        // Status info
         const selText = document.getElementById('selection-text');
-        if (this.game.heldBaldie) {
+        if (this.game.convertMode) {
+            selText.textContent = `Click baldie to make ${this.game.convertMode} (or drag area)`;
+        } else if (this.game.heldAnimal) {
+            selText.textContent = `Holding ${this.game.heldAnimal.type} - drop into lab!`;
+        } else if (this.game.heldBaldie) {
             selText.textContent = `Holding ${this.game.heldBaldie.type} - click to drop`;
         } else if (this.game.buildMode) {
             selText.textContent = `Place ${this.game.buildMode} (right-click cancel)`;
         } else if (this.game.spadeMode) {
             selText.textContent = `Spade: ${this.game.spadeMode} (right-click cancel)`;
+        } else if (this.game.powerMode === 'angel_wings') {
+            selText.textContent = this.angelWingsSource ?
+                'Click destination for Angel Wings' :
+                'Click source area near baldies';
         } else if (this.game.powerMode) {
             selText.textContent = `Target: ${this.game.powerMode}`;
-        } else if (this.game.selectedBaldies.length > 0) {
-            selText.textContent = `${this.game.selectedBaldies.length} selected`;
         } else {
-            selText.textContent = 'Click baldies to pick up & drop';
+            selText.textContent = `Pick up baldies & animals | ${stats.animalCount} animals roaming`;
         }
 
         // Messages

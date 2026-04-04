@@ -30,6 +30,9 @@ class Building {
 
         // Interior view state
         this.showInterior = false;
+
+        // Animal-based research: need animal deposited to research
+        this.researchAnimalDeposited = false;
     }
 
     update(game) {
@@ -150,9 +153,16 @@ class Building {
     _updateLab(game) {
         const scientists = this.occupants.filter(b => b.type === BALDIE_TYPE.SCIENTIST);
         if (scientists.length > 0) {
+            // Player labs require animals to be deposited for research
+            // Enemy labs research passively (AI can't pick up animals)
+            if (this.owner === OWNER.PLAYER && !this.researchAnimalDeposited) {
+                return; // Need an animal deposited to research
+            }
+
             this.researchTimer += scientists.length;
             if (this.researchTimer >= RESEARCH_TIME) {
                 this.researchTimer = 0;
+                this.researchAnimalDeposited = false; // Consumed the animal's contribution
                 const inventions = this.owner === OWNER.PLAYER ? game.playerInventions : game.enemyInventions;
                 const researchLevel = this.owner === OWNER.PLAYER ? game.playerResearchLevel : game.enemyResearchLevel;
                 if (researchLevel < INVENTIONS.length) {
@@ -160,7 +170,7 @@ class Building {
                     inventions.add(invention.effect);
                     if (this.owner === OWNER.PLAYER) {
                         game.playerResearchLevel++;
-                        game.addMessage(`Invented: ${invention.name}!`, 'research');
+                        game.addMessage(`Invented: ${invention.name}! Drop another animal to continue.`, 'research');
                         game.audio.play('research');
                     } else {
                         game.enemyResearchLevel++;
@@ -207,6 +217,7 @@ class Building {
             baldie.insideBuilding = this;
             baldie.visible = false;
             baldie.state = 'inside';
+            baldie.homeBuilding = this;
             return true;
         }
         return false;
