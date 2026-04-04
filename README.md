@@ -170,6 +170,48 @@ Baldies-Reborn/
 
 ---
 
+## Deployment
+
+Baldies Reborn is a fully static site — no build step, no bundler, no dependencies. Just HTML, CSS, and vanilla JavaScript.
+
+### Play Locally
+
+Open `index.html` in any modern browser. That's it.
+
+### GitHub Pages (Recommended)
+
+1. Go to your repo on GitHub: **Settings → Pages**
+2. Under **Source**, select **Deploy from a branch**
+3. Choose your branch (e.g. `main`) and folder **`/ (root)`**
+4. Click **Save**
+5. Your game will be live at `https://<username>.github.io/Baldies-Reborn/` within a minute or two
+
+### Netlify
+
+1. Connect your GitHub repo at [netlify.com](https://www.netlify.com/)
+2. Build command: *(leave blank)*
+3. Publish directory: `.`
+4. Click **Deploy**
+
+### Vercel
+
+1. Import your GitHub repo at [vercel.com](https://vercel.com/)
+2. Framework preset: **Other**
+3. Override output directory: `.`
+4. Click **Deploy**
+
+### Any Static Host
+
+Upload the entire project folder to any static file host (S3, Cloudflare Pages, Surge, etc.). No server-side processing is required. The only requirement is that the file structure is preserved:
+
+```
+index.html
+css/style.css
+js/*.js
+```
+
+---
+
 ## Credits
 
 - **Original Game**: Baldies (1995) by Creative Edge Software, published by Panasonic/3DO
