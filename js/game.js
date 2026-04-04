@@ -285,24 +285,37 @@ class Game {
                 }
                 // Fall through to drop on terrain
             } else {
-                // Drop into own building
-                if (building.enterBuilding(baldie)) {
-                    this.heldBaldie = null;
-                    this.audio.play('click');
-
-                    // Auto-change type based on building (the original's training mechanic)
-                    // Specialized buildings convert the baldie's type on entry.
-                    // Houses are multipurpose — use the interior panel rooms to pick a role.
-                    if (building.type === BUILDING_TYPE.LAB && baldie.type !== BALDIE_TYPE.SCIENTIST) {
-                        baldie.changeType(BALDIE_TYPE.SCIENTIST);
-                        this.addMessage('Trained as scientist!', 'default');
-                    } else if (building.type === BUILDING_TYPE.BARRACKS && baldie.type !== BALDIE_TYPE.SOLDIER) {
-                        baldie.changeType(BALDIE_TYPE.SOLDIER);
-                        this.addMessage('Trained as soldier!', 'default');
+                // Specialized buildings auto-convert on drop (the original's training mechanic)
+                if (building.type === BUILDING_TYPE.LAB || building.type === BUILDING_TYPE.BARRACKS) {
+                    if (building.enterBuilding(baldie)) {
+                        this.heldBaldie = null;
+                        this.audio.play('click');
+                        if (building.type === BUILDING_TYPE.LAB && baldie.type !== BALDIE_TYPE.SCIENTIST) {
+                            baldie.changeType(BALDIE_TYPE.SCIENTIST);
+                            this.addMessage('Trained as scientist!', 'default');
+                        } else if (building.type === BUILDING_TYPE.BARRACKS && baldie.type !== BALDIE_TYPE.SOLDIER) {
+                            baldie.changeType(BALDIE_TYPE.SOLDIER);
+                            this.addMessage('Trained as soldier!', 'default');
+                        }
+                        return;
+                    } else {
+                        this.addMessage('Building is full!', 'default');
                     }
+                } else if (building.type === BUILDING_TYPE.HOUSE) {
+                    // Houses are multipurpose — open the interior panel so the player
+                    // can pick a room/role (worker, builder, scientist, soldier)
+                    this.inspectedBuilding = building;
+                    this.addMessage('Pick a room to assign role (or click building again)', 'default');
+                    // Don't consume the held baldie — let the interior panel handle it
                     return;
-                } else {
-                    this.addMessage('Building is full!', 'default');
+                } else if (building.type === BUILDING_TYPE.TOWER) {
+                    if (building.enterBuilding(baldie)) {
+                        this.heldBaldie = null;
+                        this.audio.play('click');
+                        return;
+                    } else {
+                        this.addMessage('Tower is full!', 'default');
+                    }
                 }
             }
         }

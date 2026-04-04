@@ -475,7 +475,17 @@ class UIController {
         this._clampCamera();
 
         this._updateHUD();
-        if (this.game.inspectedBuilding) this._updateInteriorPanel();
+
+        // Auto-show/hide interior panel based on game state
+        const interiorPanel = document.getElementById('building-interior');
+        if (this.game.inspectedBuilding) {
+            if (interiorPanel.classList.contains('hidden')) {
+                interiorPanel.classList.remove('hidden');
+            }
+            this._updateInteriorPanel();
+        } else if (!interiorPanel.classList.contains('hidden')) {
+            interiorPanel.classList.add('hidden');
+        }
 
         // Update cursor style
         const canvas = this.renderer.canvas;
